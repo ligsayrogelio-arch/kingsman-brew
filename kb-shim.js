@@ -128,8 +128,8 @@
     show('<p>We will email you a link to set a new password.</p><form id="kb-fg"><label>Email<input id="kb-em" type="email" autocomplete="email" required></label><button class="kb-btn">Send the link</button></form><p id="kb-msg"></p><p class="kb-links"><a href="#" data-kb="in">Back to sign in</a></p>');
     $('#kb-fg').onsubmit = async (e) => { e.preventDefault(); const { error } = await sb.auth.resetPasswordForEmail($('#kb-em').value.trim(), { redirectTo: location.origin + location.pathname }); msg(error ? error.message : 'If that email has an account, the link is on its way.', !!error); };
   }
-  function viewNewPassword() {
-    show('<p>Choose a new password.</p><form id="kb-np"><label>New password<input id="kb-pw" type="password" autocomplete="new-password" minlength="8" required></label><button class="kb-btn">Save password</button></form><p id="kb-msg"></p>');
+  function viewNewPassword(welcome) {
+    show((welcome ? '<p><b>Welcome to Kingsman Brew.</b></p><p>Your email is confirmed. Choose a password for signing in next time.</p>' : '<p>Choose a new password.</p>') + '<form id="kb-np"><label>New password<input id="kb-pw" type="password" autocomplete="new-password" minlength="8" required></label><button class="kb-btn">Save password</button></form><p id="kb-msg"></p>');
     $('#kb-np').onsubmit = async (e) => { e.preventDefault(); const { error } = await sb.auth.updateUser({ password: $('#kb-pw').value }); if (error) return msg(error.message, true); location.hash = ''; location.reload(); };
   }
   const SKIP = new Set(['config', 'seen', 'staff', 'requests']);
@@ -153,9 +153,9 @@
     const k = a.dataset.kb;
     if (k === 'up') viewSignUp(); else if (k === 'forgot') viewForgot(); else if (k === 'in') viewSignIn(); else if (k === 'out') KB.signOut();
   });
-  let started = false; const RECOVERY = /type=recovery/.test(location.hash + location.search);
+  let started = false; const RECOVERY = /type=(recovery|invite)/.test(location.hash + location.search), INVITE = /type=invite/.test(location.hash + location.search);
   async function start(session) {
-    KB.session = session; if (RECOVERY && session) { viewNewPassword(); return; }
+    KB.session = session; if (RECOVERY && session) { viewNewPassword(INVITE); return; }
     if (!session) { viewSignIn(); return; }
     if (started) return; started = true;
     try { KB.who = await rpc('bw_whoami'); } catch (e) { started = false; show('<p class="kb-bad">Cannot reach the database. Check your internet connection.</p><button class="kb-btn" onclick="location.reload()">Try again</button>'); return; }
