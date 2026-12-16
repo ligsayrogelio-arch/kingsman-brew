@@ -194,10 +194,10 @@ const byName=(a,b)=>(a[1].name||'').localeCompare(b[1].name||'');
 const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
 const ekey=e=>norm(e).replace(/[^a-z0-9]/g,'_').slice(0,180);
 
-const ROLES={owner:'Owner',manager:'Manager',cashier:'Cashier',barista:'Barista',kitchen:'Kitchen crew'};
+const ROLES={owner:'Owner',coowner:'Co-owner',manager:'Manager',cashier:'Cashier',barista:'Barista',kitchen:'Kitchen crew'};
 const VIEWS={dash:'Dashboard',pos:'Point of sale',orders:'Orders',sales:'Sales',shift:'Cash & shift',stock:'Inventory',restock:'Restock',menu:'Menu & recipes',expenses:'Expenses',activity:'Activity',team:'Team & branches',settings:'Settings'};
 const ICON={dash:'M4 13h6V4H4zm10 7h6v-9h-6zM4 20h6v-4H4zm10-11h6V4h-6z',pos:'M3 6h18v12H3zM3 10h18M7 15h4',orders:'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',sales:'M4 19V5M4 19h16M8 15l3-4 3 2 5-6',shift:'M3 7h18v10H3zM12 12m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0',stock:'M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10',restock:'M4 12a8 8 0 0 1 14-5l2-2v6h-6l2-2a5 5 0 1 0 1 6',menu:'M5 3v8a3 3 0 0 0 6 0V3M8 3v18M17 3c-2 2-2 7 0 9v9',expenses:'M6 3h9l3 3v15H6zM9 10h6M9 14h6M9 18h3',activity:'M3 12h4l3-8 4 16 3-8h4',team:'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 1 0 0-6M22 19c0-3-2-5-4-5.5',settings:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12l2-1-1-3-2 .5-1.5-1.5.5-2-3-1-1 2h-2l-1-2-3 1 .5 2L6 9.5 4 9l-1 3 2 1v2l-2 1 1 3 2-.5 1.5 1.5-.5 2 3 1 1-2h2l1 2 3-1-.5-2 1.5-1.5 2 .5 1-3-2-1z'};
-const ACCESS={owner:Object.keys(VIEWS),manager:['dash','pos','orders','sales','shift','stock','restock','menu','expenses','activity'],cashier:['pos','orders','sales','shift','expenses'],barista:['orders','stock'],kitchen:['orders','stock']};
+const ACCESS={owner:Object.keys(VIEWS),coowner:Object.keys(VIEWS),manager:['dash','pos','orders','sales','shift','stock','restock','menu','expenses','activity'],cashier:['pos','orders','sales','shift','expenses'],barista:['orders','stock'],kitchen:['orders','stock']};
 const CATS=['Coffee','Non-coffee','Silog meals','Rice & sides'];
 const GROUPS=['Coffee bar','Kitchen','Packaging'];
 const UNITS=['g','ml','pc'];
@@ -229,10 +229,12 @@ range:'today',from:'',to:'',stockQ:'',stockG:'All',salesDay:'',actPerson:'',actT
 const set=()=>S.settings.main||{};
 const myInvite=()=>{if(!S.myEmail)return null;const iv=S.invites[ekey(S.myEmail)];return iv&&iv.status!=='removed'?iv:null};
 function role(){if(S.isOwner)return S.preview||'owner';const st=S.staff[S.myId];if(st?.role)return st.role;return myInvite()?.role||null}
-const isOwnerView=()=>role()==='owner';
-const isMgr=()=>['owner','manager'].includes(role());
+const top=r=>r==='owner'||r==='coowner';
+const isOwnerView=()=>top(role());
+const isMain=()=>S.isOwner&&!S.preview;
+const isMgr=()=>['owner','coowner','manager'].includes(role());
 const can=v=>(ACCESS[role()]||[]).includes(v);
-function myBranches(){const all=Object.entries(S.branches).sort(byName).map(e=>e[0]);if(S.isOwner)return all;
+function myBranches(){const all=Object.entries(S.branches).sort(byName).map(e=>e[0]);if(S.isOwner||role()==='coowner')return all;
  const b=new Set([...(S.staff[S.myId]?.branches||[]),...(myInvite()?.branches||[])]);return all.filter(x=>b.has(x))}
 const bid=()=>S.branch==='all'?myBranches()[0]:S.branch;
 const bname=b=>S.branches[b]?.name||'Branch';
@@ -343,7 +345,7 @@ function render(){
  const r=role();
  if(!r){$('#nav').innerHTML='';$('#hctl').innerHTML='';m.innerHTML=noAccess();return}
  const bl=myBranches();
- if(!bl.length){$('#nav').innerHTML='';hdr();m.innerHTML=r==='owner'?setup():`<div class="empty card setup"><h2>No branch assigned</h2><p>Ask the owner to assign you to a branch in Team & branches.</p></div>`;return}
+ if(!bl.length){$('#nav').innerHTML='';hdr();m.innerHTML=top(r)?setup():`<div class="empty card setup"><h2>No branch assigned</h2><p>Ask the owner to assign you to a branch in Team & branches.</p></div>`;return}
  if(!S.branch||(S.branch!=='all'&&!bl.includes(S.branch))||(S.branch==='all'&&!isMgr()))S.branch=bl[0];
  const allowed=ACCESS[r];if(!allowed.includes(S.view))S.view=allowed.includes('pos')?'pos':allowed[0];
  if(S.branch==='all'&&!['dash','activity'].includes(S.view))S.branch=bl[0];
@@ -428,7 +430,7 @@ V.sales=()=>{const b=bid(),d=S.salesDay||today(),lim=+(set().voidLimit??200),r=r
  return `<div class="head"><div><h1>Sales</h1><p>${h(bname(b))} · ${ok.length} orders · ${P(ok.reduce((a,[,s])=>a+s.total,0))}</p></div><label class="nf">Date<input type="date" id="sday" value="${h(d)}" max="${today()}"></label></div>
  ${list.length?`<div class="tw"><table class="stack"><thead><tr><th>#</th><th>Time</th><th>Items</th><th>Paid</th><th>Discount</th><th class="n">Total</th><th>By</th><th>Status</th><th></th></tr></thead><tbody>${list.map(([id,s])=>{
   const st=s.status==='void'?`<span class="tag out">Void</span><br><span class="note">${h(s.void?.reason||'')}</span>`:s.voidReq?`<span class="tag low">Void requested</span><br><span class="note">${h(s.voidReq.reason)}</span>`:'<span class="tag ok">Paid</span>';
-  let act='';if(s.status!=='void'){if(s.voidReq){if(r==='owner'||(r==='manager'&&s.total<=lim&&s.voidReq.by!==S.myId))act=`<div class="acts"><button class="dark" data-act="approveVoid" data-id="${h(id)}">Approve void</button><button class="ghost" data-act="rejectVoid" data-id="${h(id)}">Reject</button></div>`}
+  let act='';if(s.status!=='void'){if(s.voidReq){if(top(r)||(r==='manager'&&s.total<=lim&&s.voidReq.by!==S.myId))act=`<div class="acts"><button class="dark" data-act="approveVoid" data-id="${h(id)}">Approve void</button><button class="ghost" data-act="rejectVoid" data-id="${h(id)}">Reject</button></div>`}
    else if(isMgr()||r==='cashier')act=`<button class="ghost danger" data-act="voidDlg" data-id="${h(id)}">${r==='cashier'||(r==='manager'&&s.total>lim)?'Request void':'Void'}</button>`}
   return `<tr><td>${pad(s.no)}</td><td>${h(tm(s.at))}</td><td>${s.lines.map(l=>`${+l.qty||0}× ${h(l.name)}${l.size?' ('+h(l.size)+')':''}`).join(', ')}</td><td>${h(s.pay)}${s.ref?' · '+h(s.ref):''}</td><td>${s.disc?`${P(s.disc)} <span class="note">${h(s.discType==='staff'?'Staff: '+pname(s.discStaff):s.discReason||'')}</span>`:''}</td><td class="n">${P(s.total)}</td><td>${h(pname(s.by))}</td><td>${st}</td><td>${act}</td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty card soft">No sales on this day.</div>`}
  <p class="note">Manager voids over ${P0(lim)}, and all voids asked for by cashiers, wait for approval. Selling continues meanwhile.</p>`};
@@ -447,8 +449,8 @@ V.shift=()=>{const b=bid(),o=openShift(b),r=role();
  if(!o)body+=`<div class="card stack-gap" style="max-width:520px"><h2>Open the shift</h2><p class="mute">Count the starting cash in the drawer (the float).</p><label>Opening cash<input id="opCash" type="number" inputmode="decimal" step="any" placeholder="0.00"></label><button class="pri" data-act="openShift">Open shift</button></div>`;
  else{const [id,s]=o,x=expected(id,s);
   const info=`<div class="card stack-gap"><h2>Shift open since ${h(tm(s.openAt))}</h2><p class="mute">Opened by ${h(pname(s.openBy))} on ${h(dt(s.openAt))} with ${P(s.opening)} float.</p>
-  ${r==='owner'?`<div class="tot"><span>Cash sales (${x.n})</span><span>${P(x.cash)}</span><span>Paid out from drawer</span><span>− ${P(x.out)}</span><span><b>Cash expected</b></span><span class="big">${P(x.exp)}</span><span>GCash / card sales</span><span>${P(x.other)}</span></div><p class="note">Only you see the expected cash. Staff count blind.</p>`:`<p class="note">Blind count: the expected cash stays hidden until the count is saved.</p>`}</div>`;
-  if(s.status==='recount'){const mine=s.first?.by===S.myId&&r!=='owner';
+  ${top(r)?`<div class="tot"><span>Cash sales (${x.n})</span><span>${P(x.cash)}</span><span>Paid out from drawer</span><span>− ${P(x.out)}</span><span><b>Cash expected</b></span><span class="big">${P(x.exp)}</span><span>GCash / card sales</span><span>${P(x.other)}</span></div><p class="note">Only you see the expected cash. Staff count blind.</p>`:`<p class="note">Blind count: the expected cash stays hidden until the count is saved.</p>`}</div>`;
+  if(s.status==='recount'){const mine=s.first?.by===S.myId&&!top(r);
    body+=`<div class="dgrid">${info}<div class="card stack-gap"><h2>Second count needed</h2><p class="mute">The first count by ${h(pname(s.first?.by))} didn’t match. Someone else counts the drawer again.</p>${mine?'<p class="neg">You did the first count, so another person must do this one.</p>':`${den}<button class="pri" data-act="closeShift" data-id="${h(id)}">Save second count & close</button>`}</div></div>`}
   else body+=`<div class="dgrid">${info}<div class="card stack-gap"><h2>Closing count</h2><p class="mute">Count each denomination in the drawer.</p>${den}<label>Note (optional)<input id="clNote"></label><button class="pri" data-act="closeShift" data-id="${h(id)}">Close shift & save count</button></div></div>`}
  return `<div class="head"><div><h1>Cash & shift</h1><p>${h(bname(b))} · one drawer per branch${set().secondCount?' · second count on when the drawer is off':''}</p></div></div>${body}
@@ -628,18 +630,19 @@ function empReport(a,z,brs){const inR=d=>d>=a&&d<=z;const R={};const g=id=>R[id]
 /* ---------- Team ---------- */
 V.team=()=>{const bl=Object.entries(S.branches).sort(byName),ppl=people();
  const reqs=Object.entries(S.requests).filter(([id])=>!S.staff[id]&&!ppl[id]);
- const roleSel=(k,cur)=>`<select data-role="${h(k)}" aria-label="Role">${Object.entries(ROLES).filter(([r])=>r!=='owner').map(([r,v])=>`<option value="${r}"${cur===r?' selected':''}>${v}</option>`).join('')}</select>`;
+ const canRole=r=>r!=='owner'&&(r!=='coowner'||isMain());
+ const roleSel=(k,cur)=>`<select data-role="${h(k)}" aria-label="Role">${Object.entries(ROLES).filter(([r])=>canRole(r)).map(([r,v])=>`<option value="${r}"${cur===r?' selected':''}>${v}</option>`).join('')}</select>`;
  return `<div class="head"><div><h1>Team & branches</h1><p>Each person sees only their role’s screens and their assigned branches.</p></div></div>
  <div class="dgrid"><div class="card stack-gap"><h2>Add an employee</h2><div class="grid2"><label>Full name<input id="nmName" autocomplete="off"></label><label>Active email (required)<input id="nmEmail" type="email" autocomplete="off" placeholder="name@gmail.com"></label>
- <label>Role<select id="nmRole">${Object.entries(ROLES).filter(([r])=>r!=='owner').map(([r,v])=>`<option value="${r}"${r==='cashier'?' selected':''}>${v}</option>`).join('')}</select></label></div>
+ <label>Role<select id="nmRole">${Object.entries(ROLES).filter(([r])=>canRole(r)).map(([r,v])=>`<option value="${r}"${r==='cashier'?' selected':''}>${v}</option>`).join('')}</select></label></div>
  <div><div class="note">Branches</div>${bl.map(([b,bb],i)=>`<label class="chk"><input type="checkbox" class="nmB" value="${h(b)}" ${i===0?'checked':''}> ${h(bb.name)}</label>`).join('')}</div>
  <button class="pri" data-act="addEmp">Add employee</button>
  <p class="note">${window.KB?`Then tell them to open <b>${h(location.host)}</b>, tap “Create an account” and use this same email. After confirming their email, their role and branch apply automatically.`:'Then open Share at the top of this page and invite the same email at “Can use” level. Claude emails them the link; when they open it with that email, their role and branch apply automatically.'}</p></div>
  <div class="card stack-gap"><h2>Branches</h2>${bl.map(([id,b])=>`<div class="row"><input data-bn="${h(id)}" value="${h(b.name)}" aria-label="Branch name"><button class="nf" data-act="renBranch" data-id="${h(id)}">Rename</button></div>`).join('')}
  <div class="row"><input id="nbName" placeholder="New branch name" aria-label="New branch name"><button class="dark nf" data-act="addBranch">Add branch</button></div><p class="note">A new branch starts with zero stock. Record its first purchase or do an opening count.</p>
  ${reqs.length?`<h3>Access requests</h3>${reqs.map(([id,r])=>`<div class="row" style="align-items:center"><span><b>${h(pname(id))}</b><br><span class="note">${h(dt(r.at))}</span></span><button class="pri nf" data-act="approve" data-id="${h(id)}">Add as cashier</button><button class="ghost nf" data-act="deny" data-id="${h(id)}">Dismiss</button></div>`).join('')}`:''}</div></div>
- <h2 class="sec">Team</h2>${Object.keys(ppl).length?`<div class="tw"><table class="stack"><thead><tr><th>Person</th><th>Status</th><th>Role</th><th>Branches</th><th></th></tr></thead><tbody>${Object.entries(ppl).map(([k,p])=>{const ref=p.inv?'inv:'+p.inv:'uid:'+k;return `<tr><td><b>${h(p.name||pname(k))}</b>${p.email?`<br><span class="note">${h(p.email)}</span>`:''}</td><td>${p.active?'<span class="tag ok">Active</span>':'<span class="tag low">Invited</span>'}</td><td>${roleSel(ref,p.role)}</td><td>${bl.map(([b,bb])=>`<label class="chk"><input type="checkbox" data-sb="${h(ref)}" data-b="${h(b)}" ${(p.branches||[]).includes(b)?'checked':''}> ${h(bb.name)}</label>`).join('')}</td><td><button class="ghost danger" data-act="rmStaff" data-id="${h(ref)}">Remove</button></td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty card soft">No employees yet. Add them above.</div>`}
- <div class="card soft" style="margin-top:18px"><h3>What each role can do</h3><p class="note"><b>Manager:</b> runs the POS, shifts, stock, restock, menu, expenses and activity for their branches. Profit, costs and margins are hidden. Price changes, expense removals and voids over ${P0(set().voidLimit??200)} need your approval. <b>Cashier:</b> POS, order tickets, sales list (void requests), cash & shift, expenses. <b>Barista</b> and <b>Kitchen crew:</b> their order tickets, plus waste and physical counts. Use “Preview as” at the top to see each role’s screens.</p></div>`};
+ <h2 class="sec">Team</h2>${Object.keys(ppl).length?`<div class="tw"><table class="stack"><thead><tr><th>Person</th><th>Status</th><th>Role</th><th>Branches</th><th></th></tr></thead><tbody>${Object.entries(ppl).map(([k,p])=>{const ref=p.inv?'inv:'+p.inv:'uid:'+k;const lock=p.role==='coowner'&&!isMain();return `<tr><td><b>${h(p.name||pname(k))}</b>${p.email?`<br><span class="note">${h(p.email)}</span>`:''}</td><td>${p.active?'<span class="tag ok">Active</span>':'<span class="tag low">Invited</span>'}</td><td>${lock?'<b>Co-owner</b>':roleSel(ref,p.role)}</td><td>${p.role==='coowner'?'All branches':bl.map(([b,bb])=>`<label class="chk"><input type="checkbox" data-sb="${h(ref)}" data-b="${h(b)}" ${(p.branches||[]).includes(b)?'checked':''}> ${h(bb.name)}</label>`).join('')}</td><td>${lock?'<span class="note">Only the main owner can change co-owners</span>':`<button class="ghost danger" data-act="rmStaff" data-id="${h(ref)}">Remove</button>`}</td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty card soft">No employees yet. Add them above.</div>`}
+ <div class="card soft" style="margin-top:18px"><h3>What each role can do</h3><p class="note"><b>Co-owner:</b> everything the owner sees and does, across all branches, including adding and removing managers, cashiers, baristas and kitchen crew. Only the main owner can add or remove co-owners. <b>Manager:</b> runs the POS, shifts, stock, restock, menu, expenses and activity for their branches. Profit, costs and margins are hidden. Price changes, expense removals and voids over ${P0(set().voidLimit??200)} need your approval. <b>Cashier:</b> POS, order tickets, sales list (void requests), cash & shift, expenses. <b>Barista</b> and <b>Kitchen crew:</b> their order tickets, plus waste and physical counts. Use “Preview as” at the top to see each role’s screens.</p></div>`};
 
 /* ---------- Settings & backup ---------- */
 V.settings=()=>{const s=set(),hist=(s.staffRates||[]).slice().reverse();S.settingsDirty=false;
@@ -781,17 +784,17 @@ A.ready=el=>{const st=el.dataset.st;W(()=>S.db.doc('sales/'+el.dataset.id).updat
 /* voids */
 A.voidDlg=el=>openDlg(voidHtml(el.dataset.id));
 A.doVoid=el=>{const id=el.dataset.id,s=S.sales[id],reason=$('#vReason').value.trim(),keep=$('#vKeep').checked,r=role(),lim=+(set().voidLimit??200);if(!reason)return toast('Give a reason');
- const direct=r==='owner'||(r==='manager'&&s.total<=lim);
+ const direct=top(r)||(r==='manager'&&s.total<=lim);
  if(direct)W(async()=>{await S.db.doc('sales/'+id).update({status:'void',keepStock:keep,void:{by:S.myId,at:Date.now(),reason}})},'Order voided').then(ok=>ok&&closeDlg());
  else W(async()=>{await S.db.doc('sales/'+id).update({voidReq:{by:S.myId,at:Date.now(),reason,keepStock:keep}});await S.db.collection('approvals').doc().set({type:'void',ref:id,branch:s.branch,by:S.myId,at:Date.now(),status:'pending',reason,amount:s.total,title:`Void order #${pad(s.no)} · ${P(s.total)}`,detail:dLabel(s.day)})},'Void requested').then(ok=>ok&&closeDlg())};
 async function finishVoid(id,ok){const s=S.sales[id];const ap=Object.entries(S.approvals).find(([,a])=>a.type==='void'&&a.ref===id&&a.status==='pending');
  if(s?.voidReq){if(ok)await S.db.doc('sales/'+id).update({status:'void',keepStock:!!s.voidReq.keepStock,void:{by:S.myId,at:Date.now(),reason:s.voidReq.reason,requestedBy:s.voidReq.by},voidReq:null});else await S.db.doc('sales/'+id).update({voidReq:null,voidRejected:{by:S.myId,at:Date.now()}})}
  if(ap)await S.db.doc('approvals/'+ap[0]).update({status:ok?'approved':'rejected',doneBy:S.myId,doneAt:Date.now()})}
-A.approveVoid=el=>{const s=S.sales[el.dataset.id],r=role(),lim=+(set().voidLimit??200);if(r!=='owner'&&(s.total>lim||s.voidReq?.by===S.myId))return toast('This void needs the owner');W(()=>finishVoid(el.dataset.id,true),'Void approved')};
+A.approveVoid=el=>{const s=S.sales[el.dataset.id],r=role(),lim=+(set().voidLimit??200);if(!top(r)&&(s.total>lim||s.voidReq?.by===S.myId))return toast('This void needs the owner');W(()=>finishVoid(el.dataset.id,true),'Void approved')};
 A.rejectVoid=el=>W(()=>finishVoid(el.dataset.id,false),'Void rejected');
 /* approvals (owner) */
 A.apOk=el=>apDo(el.dataset.id,true);A.apNo=el=>apDo(el.dataset.id,false);
-function apDo(id,ok){const a=S.approvals[id];if(!a||role()!=='owner')return;
+function apDo(id,ok){const a=S.approvals[id];if(!a||!isOwnerView())return;
  W(async()=>{if(a.type==='void'){await finishVoid(a.ref,ok);logAct('approval',`${ok?'Approved':'Rejected'}: ${a.title}`);return}
   if(a.type==='price'){const m=S.menu[a.ref];if(m&&ok){const sizes=a.sizes?a.sizes.map(n=>{const cur=m.sizes.find(x=>x.n===n.n);return cur?{...cur,price:+n.price}:n}):m.sizes.map(s=>{const n=a.prices.find(p=>p.n===s.n);return n?{...s,price:+n.price}:s});await S.db.doc('menu/'+a.ref).update({sizes,pendingSizes:null})}else if(m)await S.db.doc('menu/'+a.ref).update({pendingSizes:null})}
   if(a.type==='newItem'&&S.menu[a.ref])await S.db.doc('menu/'+a.ref).update(ok?{active:true,pendingNew:false}:{pendingNew:false});
@@ -804,7 +807,7 @@ A.openShift=()=>{const v=$('#opCash').value;if(v===''||+v<0)return toast('Enter 
 A.closeShift=el=>{const id=el.dataset.id,s=S.shifts[id];if(!s)return;const counts={};let c=0;for(const i of $$('.den')){const n=Math.max(0,Math.floor(+i.value||0));if(n){counts[i.dataset.d]=n;c+=n*(+i.dataset.d)}}
  c=r2(c);const x=expected(id,s),v=r2(c-x.exp),note=$('#clNote')?.value.trim()||'';
  const fin=extra=>W(()=>S.db.doc('shifts/'+id).update({status:'closed',closeAt:Date.now(),closeBy:S.myId,counts,counted:c,expected:x.exp,cashSales:x.cash,payouts:x.out,otherSales:x.other,variance:v,...extra})).then(ok=>{if(ok){S.lastClose={branch:s.branch,exp:x.exp,c,v};render()}});
- if(s.status==='recount'){if(s.first?.by===S.myId&&role()!=='owner')return toast('Another person must do the second count');fin({mismatch:c!==r2(s.first.counted),note:s.first.note||''});return}
+ if(s.status==='recount'){if(s.first?.by===S.myId&&!isOwnerView())return toast('Another person must do the second count');fin({mismatch:c!==r2(s.first.counted),note:s.first.note||''});return}
  if(set().secondCount&&v!==0){W(()=>S.db.doc('shifts/'+id).update({status:'recount',first:{by:S.myId,at:Date.now(),counts,counted:c,note}}),'The count is off. A second person must recount the drawer.');return}
  fin({note})};
 /* expenses & purchases */
