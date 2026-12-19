@@ -1,4 +1,4 @@
-#kb-gate{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:20px;background:#1f130c;overflow:hidden;isolation:isolate;font-family:Inter,system-ui,sans-serif;overflow:auto}
+#kb-gate{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:20px;background:radial-gradient(1100px 600px at 50% -10%,#6a4630 0%,#3a2418 55%,#1f130c 100%);font-family:Inter,system-ui,sans-serif;overflow:auto}
 #kb-gate[hidden]{display:none}
 .kb-card{width:100%;max-width:380px;background:#fffaf3;color:#2b1d14;border-radius:20px;padding:28px 24px;box-shadow:0 20px 60px rgba(0,0,0,.4);border-top:4px solid #c9a227}
 .kb-logo{display:block;width:84px;height:84px;margin:0 auto 8px;border-radius:50%}
@@ -16,9 +16,3 @@
 #kb-status{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9998;background:#3a2418;color:#fff;font:600 13px Inter,sans-serif;padding:8px 14px;border-radius:99px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 #kb-status[hidden]{display:none}
 
-#kb-gate::before,#kb-gate::after{content:"";position:absolute;z-index:-1;pointer-events:none;will-change:transform}
-#kb-gate::before{inset:-35%;background:radial-gradient(38% 34% at 22% 28%,#6a4630 0%,transparent 70%),radial-gradient(34% 40% at 78% 22%,#8a5a34 0%,transparent 72%),radial-gradient(44% 40% at 68% 78%,#3a2418 0%,transparent 70%),radial-gradient(36% 36% at 24% 82%,#7a4b2a 0%,transparent 72%);animation:kbFlowA 26s ease-in-out infinite alternate}
-#kb-gate::after{inset:-30%;background:radial-gradient(30% 28% at 60% 45%,#9a6a3e 0%,transparent 70%),radial-gradient(28% 32% at 35% 60%,#5b3b27 0%,transparent 70%);opacity:.6;animation:kbFlowB 34s ease-in-out infinite alternate}
-@keyframes kbFlowA{0%{transform:translate3d(0,0,0) rotate(0deg) scale(1)}33%{transform:translate3d(7%,-5%,0) rotate(25deg) scale(1.12)}66%{transform:translate3d(-6%,4%,0) rotate(-12deg) scale(1.04)}100%{transform:translate3d(4%,7%,0) rotate(40deg) scale(1.1)}}
-@keyframes kbFlowB{0%{transform:translate3d(0,0,0) rotate(0deg)}50%{transform:translate3d(-9%,6%,0) rotate(-30deg) scale(1.15)}100%{transform:translate3d(8%,-7%,0) rotate(20deg)}}
-@media(prefers-reduced-motion:reduce){#kb-gate::before,#kb-gate::after{animation:none}}
