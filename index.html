@@ -131,6 +131,7 @@ dialog{border:0;border-radius:22px;padding:0;width:min(720px,calc(100vw - 20px))
 dialog::backdrop{background:#1a0f08b0}
 .onote{margin:4px 0 6px;padding:6px 8px;border-radius:8px;background:var(--soft,rgba(160,110,60,.12));font-weight:600;font-size:14px}
 .hb .pk span,.hb .pk b{color:var(--car);font-weight:700}.hb .pk s i{background:var(--car)}
+.alist{margin:6px 0 0;padding-left:18px;display:grid;gap:6px}
 .dlg{padding:20px;display:grid;gap:14px}
 .dlg .bar{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;position:sticky;bottom:-20px;background:var(--panel);padding:12px 0 4px;z-index:2}
 .xclose{position:absolute;top:8px;right:8px;min-height:44px;min-width:44px;padding:0;border:0;font-size:24px;background:transparent;z-index:3}
@@ -266,14 +267,18 @@ function events(b){const ev=[];
  return ev.sort((a,c)=>a.at-c.at)}
 function lineCost(e,it,q){const c=e.src.costs?.[it];if(c!=null)return +c;const ks=Object.keys(e.lines);if(e.src.cost!=null){if(ks.length===1)return +e.src.cost;const ref=k=>(+e.lines[k]||0)*itemCostRef(S.items[k]);const tot=ks.reduce((a,k)=>a+ref(k),0);if(tot>0)return +e.src.cost*ref(it)/tot;return +e.src.cost/ks.length}return q*itemCostRef(S.items[it])}
 function step(st,e,it,q,vals){const s=st[it]||(st[it]={bal:0,avg:itemCostRef(S.items[it])});const before=s.bal;
- if(e.kind==='receive'){const qty=+q;if(qty<=0)return 0;const u=lineCost(e,it,qty)/qty;s.avg=s.bal>0?(s.bal*s.avg+qty*u)/(s.bal+qty):u;s.bal+=qty}
+ if(e.kind==='receive'){const qty=+q;if(qty<=0)return 0;const u=lineCost(e,it,qty)/qty;if(vals&&s.lastU>0&&u>0&&u>s.lastU*(1+(+(set().priceAlertPct??10))/100))(vals.alerts=vals.alerts||[]).push({at:e.at,b:e.src.branch,it,from:s.lastU,to:u,pct:(u/s.lastU-1)*100,sup:e.src.supplier||e.src.note||''});if(u>0)s.lastU=u;s.avg=s.bal>0?(s.bal*s.avg+qty*u)/(s.bal+qty):u;s.bal+=qty}
  else if(e.kind==='adjust')s.bal+=(+q);
  else if(e.kind==='count'){const d=(+q.counted)-s.bal;s.bal=+q.counted;if(vals&&!q.open&&d)vals.push({at:e.at,b:e.src.branch,it,kind:'count',q:d,val:d*s.avg,by:e.src.by})}
  else{if(vals&&e.kind==='sale'){vals.sc[e.id]=(vals.sc[e.id]||0)+(+q)*s.avg}s.bal-=(+q);if(vals&&e.kind==='waste')vals.push({at:e.at,b:e.src.branch,it,kind:'waste',q:-q,val:-q*s.avg,by:e.src.by,note:e.src.note})}
  return s.bal-before}
-function engine(b){if(SC.ver!==S.ver)SC={ver:S.ver};if(SC[b])return SC[b];const st={},vals=[];vals.sc={};
+function engine(b){const vk=S.ver+'|'+(set().priceAlertPct??10);if(SC.ver!==vk)SC={ver:vk};if(SC[b])return SC[b];const st={},vals=[];vals.sc={};
  for(const e of events(b))for(const [it,q] of Object.entries(e.lines))step(st,e,it,q,vals);return SC[b]={st,vals,sc:vals.sc}}
 const stock=b=>engine(b).st;
+function priceAlerts(brs,since){const out=[];for(const b of brs)for(const a of (engine(b).vals.alerts||[]))if(a.at>=since)out.push(a);return out.sort((x,y)=>y.at-x.at)}
+function alertsHtml(brs,full){const seen=+set().priceSeenAt||0,since=full?Date.now()-60*864e5:Math.max(seen,Date.now()-30*864e5),al=priceAlerts(brs,since).filter(a=>full||a.at>seen);if(!al.length)return full?'<p class="mute">No price jumps in the last 60 days.</p>':'';
+ const row=a=>{const i=S.items[a.it]||{},u=usedIn(a.it).menu,un=i.unit||'';return `<li><b>${h(i.name||a.it)}</b> up <b class="neg">${N(a.pct,0)}%</b>: ${P(a.from)} → ${P(a.to)} per ${h(un)}${brs.length>1?' · '+h(bname(a.b)):''} · ${h(dLabel(dayOf(a.at)))}${a.sup?' · '+h(a.sup):''}${a.pct>100?'<br><span class="note">A jump this big is often a typing mistake in the quantity or unit. Check that purchase.</span>':''}${u.length?`<br><span class="note">Used in ${h(u.slice(0,6).join(', '))}${u.length>6?' and '+(u.length-6)+' more':''}. Check those prices in Menu.</span>`:''}</li>`};
+ return full?`<ul class="alist">${al.map(row).join('')}</ul>`:`<div class="banner bad" style="display:block"><b>Supplier price ${al.length>1?'increases':'increase'}.</b> These ingredients cost more than last time by over ${N(+(set().priceAlertPct??10),0)}%:<ul class="alist">${al.slice(0,6).map(row).join('')}</ul>${al.length>6?`<p class="note">and ${al.length-6} more in Restock.</p>`:''}<div class="acts" style="margin-top:8px"><button class="dark" data-act="priceSeen">Mark as seen</button><button class="ghost" data-act="go" data-v="restock">Open Restock</button></div></div>`}
 const bal=(b,it)=>stock(b)[it]?.bal||0;
 const avgc=(b,it)=>{const s=stock(b)[it];return s&&s.avg>0?s.avg:itemCostRef(S.items[it])};
 function ledger(b,it){const st={},rows=[];for(const e of events(b)){if(!(it in e.lines))continue;const q=e.lines[it];const chg=step(st,e,it,q,null);rows.push({e,chg,bal:st[it].bal,avg:st[it].avg,q})}return rows}
@@ -487,6 +492,7 @@ V.restock=()=>{const b=bid(),own=isOwnerView();
  ${isMgr()?`<div class="row" style="margin-top:12px"><label>Supplier<input id="poSup" placeholder="Supplier name"></label><button class="pri nf" data-act="makePO">Create purchase order</button></div>`:''}</div>`:`<div class="empty card soft">Everything is above its reorder level.</div>`}
  <h2 class="sec">Purchase orders</h2>
  ${pos.length?`<div class="tw"><table class="stack"><thead><tr><th>Date</th><th>Supplier</th><th>Items</th><th>Status</th><th>By</th><th></th></tr></thead><tbody>${pos.map(([id,p])=>`<tr><td>${h(dt(p.at))}</td><td>${h(p.supplier||'—')}</td><td>${Object.entries(p.lines).map(([it,l])=>`${+l.buy||0}× ${h(S.items[it]?.name||l.nm||'Item')}`).join(', ')}</td><td><span class="tag ${p.status==='received'?'ok':p.status==='cancelled'?'':'low'}">${p.status==='ordered'?'Ordered':p.status==='received'?'Received':'Cancelled'}</span>${p.cancelReason?`<br><span class="note">${h(p.cancelReason)}</span>`:''}</td><td>${h(pname(p.by))}</td><td>${p.status==='ordered'&&isMgr()?`<div class="acts"><button class="dark" data-act="recvPO" data-id="${h(id)}">Receive</button><button class="ghost" data-act="cancelPO" data-id="${h(id)}">Cancel</button></div>`:''}</td></tr>`).join('')}</tbody></table></div>`:`<div class="empty card soft">No purchase orders yet.</div>`}
+ ${own?`<h2 class="sec">Price increases · last 60 days</h2><div class="card">${alertsHtml([b],true)}<p class="note">A purchase is flagged when its cost per unit is more than ${N(+(set().priceAlertPct??10),0)}% above the previous purchase of the same item. Change the % in Settings.</p></div>`:''}
  <h2 class="sec">Recent deliveries</h2>
  ${dels.length?`<div class="tw"><table class="stack"><thead><tr><th>Date</th><th>Items</th><th>Source</th><th>By</th></tr></thead><tbody>${dels.map(([,m])=>`<tr><td>${h(dt(m.at))}</td><td>${Object.entries(m.lines).map(([it,q])=>`${qfmt(q,S.items[it]?.unit)} ${h(iname(it))}`).join(', ')}</td><td>${m.po?'Purchase order':m.exp?'Expenses entry':'Stock receipt'}${m.note?' · '+h(m.note):''}</td><td>${h(pname(m.by))}</td></tr>`).join('')}</tbody></table></div>`:`<div class="empty card soft">No deliveries yet.</div>`}`};
 
@@ -596,7 +602,7 @@ V.dash=()=>{const [a,z]=rangeDays(),own=isOwnerView(),brs=S.branch==='all'?myBra
  const lowL=[];for(const b of brs){for(const [id,i] of itemsSorted()){const bb=bal(b,id);if(bb<=levels(b,id).ro)lowL.push([i.name+(brs.length>1?' · '+bname(b):''),bb,i.unit])}}
  const lbl={today:'today',yday:'yesterday','7d':'in the last 7 days','30d':'in the last 30 days',month:'this month',custom:a===z?'on '+dLabel(a):`from ${dLabel(a)} to ${dLabel(z)}`}[S.range];
  const k=(l,v,f='p0',st='')=>`<div class="kpi"><small>${l}</small><b ${st}>${numEl(v,f)}</b></div>`;
- return `${own?ownerTop():''}<div class="head"><div class="seg" style="max-width:620px">${[['today','Today'],['yday','Yesterday'],['7d','7 days'],['30d','30 days'],['month','This month'],['custom','Custom']].map(([kk,l])=>`<button data-act="range" data-r="${kk}" aria-pressed="${S.range===kk}">${l}</button>`).join('')}</div>
+ return `${own?ownerTop()+alertsHtml(brs,false):''}<div class="head"><div class="seg" style="max-width:620px">${[['today','Today'],['yday','Yesterday'],['7d','7 days'],['30d','30 days'],['month','This month'],['custom','Custom']].map(([kk,l])=>`<button data-act="range" data-r="${kk}" aria-pressed="${S.range===kk}">${l}</button>`).join('')}</div>
  ${S.range==='custom'?`<div class="row nf" style="flex:0 1 380px"><label>From<input type="date" id="rFrom" value="${h(a)}" max="${today()}"></label><label>To<input type="date" id="rTo" value="${h(z)}" max="${today()}"></label></div>`:''}</div>
  ${!S.isOwner&&S.salesSince&&dayStart(a)<S.salesSince?`<div class="banner"><span>Only sales from ${h(dLabel(dayOf(S.salesSince)))} onward are loaded on this device.</span></div>`:''}
  <section class="hero"><div><h1><span class="gold">${numEl(net,'p0')}</span> in sales ${h(lbl)}</h1><p>${h(S.branch==='all'?'All branches':bname(S.branch))} · ${sales.length} orders${voids.length?` · ${voids.length} voided`:''}</p>
@@ -680,6 +686,7 @@ V.settings=()=>{const s=set(),hist=(s.staffRates||[]).slice().reverse();S.settin
  return `<div class="head"><div><h1>Settings</h1><p>Only you, the owner, can see and change these.</p></div></div>
  <div class="dgrid"><div class="card stack-gap"><h2>Business & approvals</h2><label>Business name<input id="stBiz" class="stf" value="${h(s.biz||'Mankapeta')}"></label>
  <label>Void approval limit (₱): manager voids above this need you<input id="stVoid" class="stf" type="number" min="0" step="1" value="${h(s.voidLimit??200)}"></label>
+ <label>Price alert (%): flag a purchase that costs more than last time by over<input id="stAlert" class="stf" type="number" min="1" max="100" step="1" value="${h(s.priceAlertPct??10)}"></label>
  <label class="chk"><input type="checkbox" id="stSecond" class="stf" ${s.secondCount?'checked':''}> Second count by another person when the closing count is off</label>
  <label>Supplier lead time (days), for reorder levels from usage<input id="stLead" class="stf" type="number" min="0" step="1" value="${h(s.leadDays??2)}"></label>
  <label>Days of stock to restock up to (par)<input id="stCover" class="stf" type="number" min="1" step="1" value="${h(s.coverDays??7)}"></label></div>
@@ -769,6 +776,7 @@ A.go=el=>{const v=el.dataset.v;if(v!==S.view){S.view=v;S.short=null;render();bea
 A.cat=el=>{S.cat=el.dataset.c;render()};
 A.range=el=>{S.range=el.dataset.r;if(S.range==='custom'&&!S.from){S.from=today();S.to=today()}render()};
 A.close=()=>closeDlg();
+A.priceSeen=()=>W(()=>S.db.doc('settings/main').update({priceSeenAt:Date.now()}),'Marked as seen');
 A.perfSort=el=>{S.perfSort=el.dataset.k;render()};
 A.toCart=()=>$('#cart')?.scrollIntoView({behavior:'smooth'});
 A.dismissClose=()=>{S.lastClose=null;render()};
@@ -979,7 +987,7 @@ A.approve=el=>{const id=el.dataset.id;W(async()=>{await S.db.doc('staff/'+id).se
 A.deny=el=>W(()=>S.db.doc('requests/'+el.dataset.id).delete());
 /* settings & backups */
 A.saveSettings=()=>{const s=set(),rate=$('#stRate').value===''?null:+$('#stRate').value;if(rate!=null&&(rate<0||rate>100))return toast('Rate must be 0 to 100');
- const d={biz:$('#stBiz').value.trim()||'Mankapeta',voidLimit:Math.max(0,+$('#stVoid').value||0),secondCount:$('#stSecond').checked,leadDays:Math.max(0,+$('#stLead').value||0),coverDays:Math.max(1,+$('#stCover').value||7),staffRate:rate,staffPerShift:$('#stOnce').checked,staffCap:$('#stCap').value===''?null:+$('#stCap').value,backupEmail:$('#stMail').value.trim()};
+ const d={biz:$('#stBiz').value.trim()||'Mankapeta',voidLimit:Math.max(0,+$('#stVoid').value||0),priceAlertPct:Math.min(100,Math.max(1,+$('#stAlert').value||10)),secondCount:$('#stSecond').checked,leadDays:Math.max(0,+$('#stLead').value||0),coverDays:Math.max(1,+$('#stCover').value||7),staffRate:rate,staffPerShift:$('#stOnce').checked,staffCap:$('#stCap').value===''?null:+$('#stCap').value,backupEmail:$('#stMail').value.trim()};
  if(rate!==(s.staffRate??null))d.staffRates=[...(s.staffRates||[]),{rate,from:Date.now(),by:S.myId}];
  const ch=Object.entries(d).filter(([k,v])=>k!=='staffRates'&&JSON.stringify(v)!==JSON.stringify(s[k]??null)).map(([k])=>k);
  W(async()=>{await S.db.doc('settings/main').set({...s,...d});if(ch.length)logAct('settings',`Changed settings: ${ch.join(', ')}${d.staffRates?` · staff discount now ${rate??0}%`:''}`)},'Settings saved').then(ok=>{if(ok){S.settingsDirty=false;render()}})};
