@@ -129,6 +129,8 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--soft)}
 /* dialog */
 dialog{border:0;border-radius:22px;padding:0;width:min(720px,calc(100vw - 20px));max-height:calc(100dvh - 24px);background:var(--panel);color:var(--ink);box-shadow:0 20px 60px #0007}
 dialog::backdrop{background:#1a0f08b0}
+.onote{margin:4px 0 6px;padding:6px 8px;border-radius:8px;background:var(--soft,rgba(160,110,60,.12));font-weight:600;font-size:14px}
+.hb .pk span,.hb .pk b{color:var(--car);font-weight:700}.hb .pk s i{background:var(--car)}
 .dlg{padding:20px;display:grid;gap:14px}
 .dlg .bar{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;position:sticky;bottom:-20px;background:var(--panel);padding:12px 0 4px;z-index:2}
 .xclose{position:absolute;top:8px;right:8px;min-height:44px;min-width:44px;padding:0;border:0;font-size:24px;background:transparent;z-index:3}
@@ -388,6 +390,8 @@ function cartHtml(t,open){
  return `<h2>New order</h2>
  <div>${S.cart.map((l,i)=>`<div class="cline"><div><b>${h(l.name)}</b>${l.size?` · ${h(l.size)}`:''}<small>${[...(l.ch||[]).map(c=>c.n),...l.add.map(a=>'+ '+a.name),l.note].filter(Boolean).map(h).join(' · ')}</small><small>${P(saleEach(l))} each</small></div>
  <div style="text-align:right"><div class="qty"><button data-act="cq" data-i="${i}" data-d="-1" aria-label="Less">−</button><b>${+l.qty||0}</b><button data-act="cq" data-i="${i}" data-d="1" aria-label="More">+</button></div><b>${P(saleEach(l)*l.qty)}</b></div></div>`).join('')}</div>
+ <div class="row" style="margin-top:12px"><label>Customer name (optional)<input id="cust" value="${h(S.cust||'')}" placeholder="e.g. Ma’am Liza, Table 3" autocomplete="off" maxlength="60"></label></div>
+ <label style="margin-top:8px">Note for the whole order (optional)<input id="onote" value="${h(S.onote||'')}" placeholder="e.g. serve together, all in one bag" autocomplete="off" maxlength="160"></label>
  <div class="seg" style="margin-top:12px">${['Dine-in','Take-out'].map(o=>`<button data-act="otype" data-o="${o}" aria-pressed="${S.otype===o}">${o}</button>`).join('')}</div>
  <div style="margin-top:12px"><div class="note">Discount</div><div class="seg">${[['none','None'],['manual','Manual'],['staff','Staff']].map(([k,l])=>`<button data-act="dmode" data-o="${k}" aria-pressed="${S.dmode===k}">${l}</button>`).join('')}</div>
  ${S.dmode==='manual'?`<div class="row" style="margin-top:8px"><label>Amount<input id="dval" type="number" inputmode="decimal" step="any" min="0" value="${h(S.dval)}"></label><label class="nf">Type<select id="dkind"><option value="pct"${S.dkind==='pct'?' selected':''}>%</option><option value="amt"${S.dkind==='amt'?' selected':''}>₱</option></select></label></div><label style="margin-top:8px">Reason (required)<input id="dreason" value="${h(S.dreason)}" placeholder="e.g. regular customer, promo"></label>`:''}
@@ -418,25 +422,25 @@ V.orders=()=>{const b=bid(),r=role(),t=today();
  const osh=openShift(b)?.[0];const list=Object.entries(S.sales).filter(([,s])=>s.branch===b&&(s.day===t||(osh&&s.shift===osh))&&s.status!=='void').sort((a,c)=>a[1].at-c[1].at);
  const col=st=>{const pend=list.filter(([,s])=>s[st]==='pending'),done=list.filter(([,s])=>s[st]==='ready').slice(-6).reverse();
   return `<section class="stack-gap"><h2>${st==='bar'?'Coffee bar':'Kitchen'} · ${pend.length} waiting</h2>
-  ${pend.length?`<div class="tickets">${pend.map(([id,s])=>{const mins=Math.floor((Date.now()-s.at)/6e4);return `<div class="ticket ${mins>=12?'old':''}"><div class="th"><span>#${pad(s.no)} · ${h(s.otype)}</span><span class="${mins>=12?'neg':'mute'}">${mins} min</span></div>
-   <ul>${s.lines.filter(l=>l.st===st).map(l=>`<li><b>${+l.qty||0}× ${h(l.name)}</b>${l.size?' · '+h(l.size):''}${(l.ch||[]).length||l.add.length||l.note?`<small>${[...(l.ch||[]).map(c=>c.n),...l.add.map(a=>'+ '+a.name),l.note].filter(Boolean).map(h).join(' · ')}</small>`:''}</li>`).join('')}</ul>
+  ${pend.length?`<div class="tickets">${pend.map(([id,s])=>{const mins=Math.floor((Date.now()-s.at)/6e4);return `<div class="ticket ${mins>=12?'old':''}"><div class="th"><span>#${pad(s.no)}${s.cust?` · <b>${h(s.cust)}</b>`:''} · ${h(s.otype)}</span><span class="${mins>=12?'neg':'mute'}">${mins} min</span></div>
+   ${s.onote?`<p class="onote">${h(s.onote)}</p>`:''}<ul>${s.lines.filter(l=>l.st===st).map(l=>`<li><b>${+l.qty||0}× ${h(l.name)}</b>${l.size?' · '+h(l.size):''}${(l.ch||[]).length||l.add.length||l.note?`<small>${[...(l.ch||[]).map(c=>c.n),...l.add.map(a=>'+ '+a.name),l.note].filter(Boolean).map(h).join(' · ')}</small>`:''}</li>`).join('')}</ul>
    <button class="pri" data-act="ready" data-id="${h(id)}" data-st="${st}">Ready</button></div>`}).join('')}</div>`:`<div class="empty card soft">Nothing waiting.</div>`}
-  ${done.length?`<p class="note">Recently ready: ${done.map(([,s])=>`#${pad(s.no)} (${Math.max(1,Math.round((s[st+'At']-s.at)/6e4))} min)`).join(', ')}</p>`:''}</section>`};
+  ${done.length?`<p class="note">Recently ready: ${done.map(([,s])=>`#${pad(s.no)}${s.cust?' '+h(s.cust):''} (${Math.max(1,Math.round((s[st+'At']-s.at)/6e4))} min)`).join(', ')}</p>`:''}</section>`};
  return `<div class="head"><div><h1>Order tickets</h1><p>${h(bname(b))} · today. Tickets turn red after 12 minutes.</p></div></div><div class="boards">${sts.map(col).join('')}</div>`};
 
 /* ---------- Sales list & voids ---------- */
-V.sales=()=>{const b=bid(),d=S.salesDay||today(),lim=+(set().voidLimit??200),r=role();
- const list=Object.entries(S.sales).filter(([,s])=>s.branch===b&&s.day===d).sort((a,c)=>c[1].at-a[1].at);
+V.sales=()=>{const b=bid(),d=S.salesDay||today(),lim=+(set().voidLimit??200),r=role(),q=norm(S.salesQ||'');
+ const list=Object.entries(S.sales).filter(([,s])=>s.branch===b&&(q?norm(s.cust||'').includes(q):s.day===d)).sort((a,c)=>c[1].at-a[1].at).slice(0,q?200:1e9);
  const ok=list.filter(([,s])=>s.status!=='void');
- return `<div class="head"><div><h1>Sales</h1><p>${h(bname(b))} · ${ok.length} orders · ${P(ok.reduce((a,[,s])=>a+s.total,0))}</p></div><label class="nf">Date<input type="date" id="sday" value="${h(d)}" max="${today()}"></label></div>
- ${list.length?`<div class="tw"><table class="stack"><thead><tr><th>#</th><th>Time</th><th>Items</th><th>Paid</th><th>Discount</th><th class="n">Total</th><th>By</th><th>Status</th><th></th></tr></thead><tbody>${list.map(([id,s])=>{
+ return `<div class="head"><div><h1>Sales</h1><p>${h(bname(b))} · ${q?`customer “${h(S.salesQ)}”, all dates · `:''}${ok.length} orders · ${P(ok.reduce((a,[,s])=>a+s.total,0))}</p></div><div class="row nf" style="flex:0 1 460px"><label>Find customer<input id="salesQ" type="search" value="${h(S.salesQ||'')}" placeholder="Name, then Enter" autocomplete="off"></label><label${q?' hidden':''}>Date<input type="date" id="sday" value="${h(d)}" max="${today()}"></label></div></div>
+ ${list.length?`<div class="tw"><table class="stack"><thead><tr><th>#</th><th>Time</th><th>Customer</th><th>Items</th><th>Paid</th><th>Discount</th><th class="n">Total</th><th>By</th><th>Status</th><th></th></tr></thead><tbody>${list.map(([id,s])=>{
   const st=s.status==='void'?`<span class="tag out">Void</span><br><span class="note">${h(s.void?.reason||'')}</span>`:s.voidReq?`<span class="tag low">Void requested</span><br><span class="note">${h(s.voidReq.reason)}</span>`:'<span class="tag ok">Paid</span>';
   let act='';if(s.status!=='void'){if(s.voidReq){if(top(r)||(r==='manager'&&s.total<=lim&&s.voidReq.by!==S.myId))act=`<div class="acts"><button class="dark" data-act="approveVoid" data-id="${h(id)}">Approve void</button><button class="ghost" data-act="rejectVoid" data-id="${h(id)}">Reject</button></div>`}
    else if(isMgr()||r==='cashier')act=`<button class="ghost danger" data-act="voidDlg" data-id="${h(id)}">${r==='cashier'||(r==='manager'&&s.total>lim)?'Request void':'Void'}</button>`}
-  return `<tr><td>${pad(s.no)}</td><td>${h(tm(s.at))}</td><td>${s.lines.map(l=>`${+l.qty||0}× ${h(l.name)}${l.size?' ('+h(l.size)+')':''}`).join(', ')}</td><td>${h(s.pay)}${s.ref?' · '+h(s.ref):''}</td><td>${s.disc?`${P(s.disc)} <span class="note">${h(s.discType==='staff'?'Staff: '+pname(s.discStaff):s.discReason||'')}</span>`:''}</td><td class="n">${P(s.total)}</td><td>${h(pname(s.by))}</td><td>${st}</td><td>${act}</td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty card soft">No sales on this day.</div>`}
+  return `<tr><td>${pad(s.no)}</td><td>${q?h(dLabel(s.day))+' ':''}${h(tm(s.at))}</td><td>${s.cust?`<b>${h(s.cust)}</b>`:''}</td><td>${s.lines.map(l=>`${+l.qty||0}× ${h(l.name)}${l.size?' ('+h(l.size)+')':''}`).join(', ')}${s.onote?`<br><span class="note">Order note: ${h(s.onote)}</span>`:''}</td><td>${h(s.pay)}${s.ref?' · '+h(s.ref):''}</td><td>${s.disc?`${P(s.disc)} <span class="note">${h(s.discType==='staff'?'Staff: '+pname(s.discStaff):s.discReason||'')}</span>`:''}</td><td class="n">${P(s.total)}</td><td>${h(pname(s.by))}</td><td>${st}</td><td>${act}</td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty card soft">${q?'No orders for that customer name.':'No sales on this day.'}</div>`}
  <p class="note">Manager voids over ${P0(lim)}, and all voids asked for by cashiers, wait for approval. Selling continues meanwhile.</p>`};
 function voidHtml(id){const s=S.sales[id];const made=s.bar==='ready'||s.kitchen==='ready';
- return `<h2>Void order #${pad(s.no)}</h2><p class="mute">${P(s.total)} · ${h(s.pay)} · ${h(tm(s.at))}</p>
+ return `<h2>Void order #${pad(s.no)}</h2><p class="mute">${s.cust?h(s.cust)+' · ':''}${P(s.total)} · ${h(s.pay)} · ${h(tm(s.at))}</p>
  <label>Reason (required)<input id="vReason" placeholder="e.g. wrong order, customer cancelled"></label>
  <label class="chk"><input type="checkbox" id="vKeep" ${made?'checked':''}> The items were already made (keep the ingredients deducted)</label>
  <div class="bar"><button class="pri" data-act="doVoid" data-id="${h(id)}">Submit</button></div>`}
@@ -534,6 +538,22 @@ function purchaseHtml(){const PU=S.PU,b=PU.po?S.pos[PU.po]?.branch:bid(),o=openS
 
 /* ---------- Dashboard ---------- */
 function rangeDays(){const t=today();switch(S.range){case 'yday':{const y=addDays(t,-1);return [y,y]}case '7d':return [addDays(t,-6),t];case '30d':return [addDays(t,-29),t];case 'month':return [t.slice(0,8)+'01',t];case 'custom':{let a=S.from||t,z=S.to||t;if(a>z)[a,z]=[z,a];return [a,z]}default:return [t,t]}}
+function lineW(b,l){const m=S.menu[l.m],sz=m?.sizes?.find(x=>(x.n||'')===(l.size||''))||m?.sizes?.[0];if(!sz)return 0;
+ const ch=(l.ch||[]).map(c=>{const o=(S.choices[c.g]?.options||[]).find(x=>x.n===c.n);return {swap:o?.swap,recipe:o?.recipe}});
+ const ad=(l.add||[]).map(a=>({recipe:S.addons[a.id]?.recipe}));return needFor([{recipe:sz.recipe,qty:l.qty,ch,add:ad}],b).cost}
+function menuPerf(a,z,brs){const g={};
+ for(const [id,s] of Object.entries(S.sales)){if(s.status==='void'||!brs.includes(s.branch)||s.day<a||s.day>z)continue;
+  const gross=s.lines.map(l=>saleEach(l)*l.qty),gs=gross.reduce((x,v)=>x+v,0)||1,f=(+s.total||0)/gs,ws=s.lines.map(l=>lineW(s.branch,l)),wt=ws.reduce((x,v)=>x+v,0),sc=saleCost(s,id);
+  s.lines.forEach((l,i)=>{const k=l.name;const r=g[k]=g[k]||{q:0,rev:0,cost:0,st:l.st};r.q+=+l.qty||0;r.rev+=gross[i]*f;r.cost+=wt>0?sc*ws[i]/wt:sc*gross[i]/gs})}
+ return Object.entries(g).map(([n,r])=>({n,...r,rev:r2(r.rev),cost:r2(r.cost),gp:r2(r.rev-r.cost),mg:r.rev?(r.rev-r.cost)/r.rev*100:0}))}
+function perfHtml(a,z,brs,lbl){const rows=menuPerf(a,z,brs);if(!rows.length)return '';const k=S.perfSort||'gp';
+ rows.sort((x,y)=>k==='n'?x.n.localeCompare(y.n):y[k]-x[k]);const tg=rows.reduce((x,r)=>x+r.gp,0)||1;
+ const avgM=rows.reduce((x,r)=>x+r.rev,0)?rows.reduce((x,r)=>x+r.gp,0)/rows.reduce((x,r)=>x+r.rev,0)*100:0;
+ const best=rows.slice().sort((x,y)=>y.gp-x.gp)[0],low=rows.filter(r=>r.q>0&&r.mg<avgM-15).sort((x,y)=>x.mg-y.mg)[0];
+ return `<div class="card stack-gap" style="margin-top:16px"><div class="head" style="margin:0"><div><h2>Menu performance</h2><p class="note">Every drink and meal ${h(lbl)}, after discounts, with cost at average recipe cost. Only owners see this.</p></div>
+ <div class="seg nf" style="max-width:420px">${[['gp','Profit'],['rev','Sales'],['q','Sold'],['mg','Margin']].map(([kk,l])=>`<button data-act="perfSort" data-k="${kk}" aria-pressed="${k===kk}">${l}</button>`).join('')}</div></div>
+ <p>Top earner: <b>${h(best.n)}</b>, ${P0(best.gp)} profit (${N(best.gp/tg*100,0)}% of all menu profit).${low?` Lowest margin: <b>${h(low.n)}</b> at ${N(low.mg,0)}%, against ${N(avgM,0)}% on average. Worth checking its price or recipe.`:''}</p>
+ <div class="tw"><table class="stack"><thead><tr><th>Item</th><th class="n">Sold</th><th class="n">Sales</th><th class="n">Cost</th><th class="n">Profit</th><th class="n">Margin</th><th>Share of profit</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${h(r.n)}</b> <span class="note">${r.st==='kitchen'?'Kitchen':'Coffee bar'}</span></td><td class="n">${N(r.q,0)}</td><td class="n">${P(r.rev)}</td><td class="n">${P(r.cost)}</td><td class="n ${r.gp<0?'neg':''}">${P(r.gp)}</td><td class="n ${r.mg<avgM-15?'neg':''}">${N(r.mg,0)}%</td><td><div class="hb"><div><s><i data-w="${Math.max(r.gp/tg*100,0).toFixed(1)}"></i></s></div></div></td></tr>`).join('')}</tbody></table></div></div>`}
 function statements(a,z,brs){const inR=d=>d>=a&&d<=z;const sales=Object.values(S.sales).filter(s=>s.status!=='void'&&brs.includes(s.branch)&&inR(s.day));
  const net=r2(sales.reduce((x,s)=>x+s.total,0)),cogs=r2(Object.entries(S.sales).filter(([,s])=>s.status!=='void'&&brs.includes(s.branch)&&inR(s.day)).reduce((x,[id,s])=>x+saleCost(s,id),0));
  let shrink=0,over=0;for(const [id,s] of Object.entries(S.sales))if(s.status==='void'&&s.keepStock&&brs.includes(s.branch)&&inR(s.day))shrink+=saleCost(s,id);
@@ -560,6 +580,15 @@ V.dash=()=>{const [a,z]=rangeDays(),own=isOwnerView(),brs=S.branch==='all'?myBra
  const mx=Math.max(1,...series.map(x=>x[1])),every=Math.ceil(series.length/10);
  const top={},stn={bar:0,kitchen:0},pay={};
  for(const s of sales){pay[s.pay]=(pay[s.pay]||0)+s.total;for(const l of s.lines){const amt=saleEach(l)*l.qty;top[l.name]=top[l.name]||{q:0,a:0};top[l.name].q+=l.qty;top[l.name].a+=amt;stn[l.st]=(stn[l.st]||0)+amt}}
+ const nd=Math.max(1,Math.round((dayStart(z<today()?z:today())-dayStart(a))/864e5)+1),hrs=Array.from({length:24},()=>[0,0]);for(const s of sales){const hh=new Date(s.at).getHours();hrs[hh][0]++;hrs[hh][1]+=s.total}
+ const used=hrs.map((x,i)=>x[0]?i:-1).filter(i=>i>=0),hl=i=>{const f=x=>x===0?'12 AM':x<12?x+' AM':x===12?'12 PM':(x-12)+' PM';return f(i)+'–'+f((i+1)%24)};
+ const busy=used.length?(()=>{const lo=used[0],hi=used[used.length-1],mo=Math.max(...hrs.map(x=>x[0])),pk=hrs.findIndex(x=>x[0]===mo),avg=v=>nd>1?(v>0&&v/nd<.1?'<0.1':N(v/nd,1)):v;
+  const wk={};if(nd>=7)for(const s of sales){const w=new Date(dayStart(s.day)).getDay();wk[w]=wk[w]||[0,0];wk[w][0]++;wk[w][1]+=s.total}
+  const wn=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],wmax=Math.max(1,...Object.values(wk).map(x=>x[0]));
+  return `<p>Busiest hour: <b>${hl(pk)}</b>, ${nd>1?`about ${avg(mo)} orders a day`:`${mo} order${mo>1?'s':''}`}.</p>
+  <div class="hb">${hrs.slice(lo,hi+1).map((x,j)=>`<div${lo+j===pk?' class="pk"':''}><span>${hl(lo+j)}</span><b>${nd>1?avg(x[0])+' /day':x[0]}${x[0]?` <span class="note">${P0(x[1]/nd)}</span>`:''}</b><s><i data-w="${Math.max(x[0]/mo*100,x[0]?2:0).toFixed(1)}"></i></s></div>`).join('')}</div>
+  ${nd>=7?`<h3>By day of the week</h3><div class="hb">${[1,2,3,4,5,6,0].map(w=>{const x=wk[w]||[0,0];return `<div><span>${wn[w]}</span><b>${x[0]} order${x[0]===1?'':'s'} <span class="note">${P0(x[1])}</span></b><s><i data-w="${Math.max(x[0]/wmax*100,x[0]?2:0).toFixed(1)}"></i></s></div>`}).join('')}</div>`:''}
+  <p class="note">${nd>1?`Averaged over ${nd} days. `:''}Orders per hour help plan staffing and prep before the rush.</p>`})():'<p class="mute">No sales in this period.</p>';
  const topL=Object.entries(top).sort((x,y)=>y[1].a-x[1].a).slice(0,8);
  const hb=(rows,cls='')=>{const m=Math.max(1,...rows.map(r=>r[1]));return `<div class="hb ${cls}">${rows.map(([l,v,sub])=>`<div><span>${h(l)}${sub?` <span class="note">${h(sub)}</span>`:''}</span><b>${numEl(v,'p0')}</b><s><i data-w="${Math.max(v/m*100,1).toFixed(1)}"></i></s></div>`).join('')}</div>`};
  const shifts=Object.values(S.shifts).filter(s=>s.status==='closed'&&brs.includes(s.branch)&&inR(dayOf(s.closeAt)));
@@ -582,9 +611,9 @@ V.dash=()=>{const [a,z]=rangeDays(),own=isOwnerView(),brs=S.branch==='all'?myBra
  <span>Cash in from sales</span><span>${numEl(St.cashIn)}</span>${Object.entries(St.byPay).filter(([,v])=>v).map(([kk,v])=>`<span class="i">${h(kk)}</span><span class="mute">${numEl(v)}</span>`).join('')}
  <span class="i">Supplier purchases paid</span><span>(${numEl(St.purPaid)})</span><span class="i">Operating expenses paid</span><span>(${numEl(St.opexPaid)})</span>
  <span class="t">Net cash flow</span><span class="t ${St.flow<0?'neg':''}">${numEl(St.flow)}</span><span class="i">Cumulative net cash from records, start</span><span>${numEl(St.open)}</span><span class="i">Cumulative net cash from records, end</span><span>${numEl(St.close)}</span><span class="i">Unpaid bills (payables) at end</span><span>${numEl(St.payables)}</span></div></div></div>`:''}
- <div class="dgrid"><div class="card stack-gap"><h2>Best sellers</h2>${topL.length?hb(topL.map(([n,v])=>[n,v.a,v.q+' sold'])):'<p class="mute">No sales in this period.</p>'}</div>
+ <div class="dgrid"><div class="card stack-gap"><h2>Busy hours</h2>${busy}</div><div class="card stack-gap"><h2>Best sellers</h2>${topL.length?hb(topL.map(([n,v])=>[n,v.a,v.q+' sold'])):'<p class="mute">No sales in this period.</p>'}</div>
  <div class="card stack-gap"><h2>Coffee bar vs kitchen</h2>${hb([['Coffee bar',stn.bar||0],['Kitchen',stn.kitchen||0]],'k')}<h2>Payments</h2>${Object.keys(pay).length?hb(Object.entries(pay)):'<p class="mute">No payments yet.</p>'}<p class="note">Item amounts are before discounts.</p></div>
- <div class="card stack-gap"><h2>Stock watch</h2>${own?`<p class="mute">Waste and count shortages ${h(lbl)}: <b class="neg">${P(St.shrink)}</b> at cost</p>`:''}${lowL.length?`<div>${lowL.slice(0,10).map(([n,v,u])=>`<div class="cline"><span>${h(n)}</span><span class="tag ${v<=0?'out':'low'}">${qfmt(v,u)}</span></div>`).join('')}</div>${lowL.length>10?`<p class="note">and ${lowL.length-10} more in Restock</p>`:''}`:'<p>All items are above reorder level.</p>'}</div></div>`};
+ <div class="card stack-gap"><h2>Stock watch</h2>${own?`<p class="mute">Waste and count shortages ${h(lbl)}: <b class="neg">${P(St.shrink)}</b> at cost</p>`:''}${lowL.length?`<div>${lowL.slice(0,10).map(([n,v,u])=>`<div class="cline"><span>${h(n)}</span><span class="tag ${v<=0?'out':'low'}">${qfmt(v,u)}</span></div>`).join('')}</div>${lowL.length>10?`<p class="note">and ${lowL.length-10} more in Restock</p>`:''}`:'<p>All items are above reorder level.</p>'}</div></div>${own?perfHtml(a,z,brs,lbl):''}`};
 function ownerTop(){let out='';const t=today(),d=+t.slice(8),lb=set().lastBackup;
  if((d===1||d===16)&&lb!==t)out+=`<div class="banner"><span><b>Backup day.</b> Export today’s backup (1st and 16th of each month).</span><button class="dark" data-act="go" data-v="settings">Go to backup</button></div>`;
  else if(lb&&(Date.now()-dayStart(lb))/864e5>17)out+=`<div class="banner bad"><span><b>Backup overdue.</b> Last backup ${h(dLabel(lb))}.</span><button class="dark" data-act="go" data-v="settings">Back up now</button></div>`;
@@ -740,6 +769,7 @@ A.go=el=>{const v=el.dataset.v;if(v!==S.view){S.view=v;S.short=null;render();bea
 A.cat=el=>{S.cat=el.dataset.c;render()};
 A.range=el=>{S.range=el.dataset.r;if(S.range==='custom'&&!S.from){S.from=today();S.to=today()}render()};
 A.close=()=>closeDlg();
+A.perfSort=el=>{S.perfSort=el.dataset.k;render()};
 A.toCart=()=>$('#cart')?.scrollIntoView({behavior:'smooth'});
 A.dismissClose=()=>{S.lastClose=null;render()};
 A.reqAccess=()=>W(()=>S.db.doc('requests/'+S.myId).set({at:Date.now()}),'Request sent to the owner');
@@ -763,7 +793,7 @@ A.otype=el=>{S.otype=el.dataset.o;render()};
 A.dmode=el=>{S.dmode=el.dataset.o;render()};
 A.pay=el=>{S.pay=el.dataset.o;render()};
 A.tq=el=>{S.tendered=el.dataset.v;render()};
-const resetCart=()=>{S.cart=[];S.short=null;S.tendered='';S.dmode='none';S.dval='';S.dreason='';S.dstaff='';S.pref=''};
+const resetCart=()=>{S.cart=[];S.short=null;S.tendered='';S.dmode='none';S.dval='';S.dreason='';S.dstaff='';S.pref='';S.cust='';S.onote=''};
 A.clearCart=()=>{resetCart();render()};
 A.checkout=async el=>{if(S.busy)return;const b=bid(),o=openShift(b);if(!o)return toast('Open the shift first');
  const t=totals();
@@ -778,10 +808,10 @@ A.checkout=async el=>{if(S.busy)return;const b=bid(),o=openShift(b);if(!o)return
  const t0=today(),no=Object.values(S.sales).filter(s=>s.branch===b&&s.day===t0).length+1,now=Date.now();
  const ten=S.pay==='Cash'?(S.tendered===''?t.total:+S.tendered):t.total;
  const lines=S.cart.map(l=>({m:l.m,name:l.name,size:l.size,price:l.price,qty:l.qty,note:l.note,st:l.st,add:l.add.map(a=>({id:a.id,name:a.name,price:a.price})),ch:(l.ch||[]).map(c=>({g:c.g,n:c.n,price:c.price}))}));
- const doc={branch:b,at:now,day:t0,no,shift:o[0],by:S.myId,otype:S.otype,lines,sub:t.sub,disc:t.disc,discType:t.disc?S.dmode:null,discReason:S.dmode==='manual'?S.dreason.trim():'',discStaff:S.dmode==='staff'?S.dstaff:null,discRate:S.dmode==='staff'?+set().staffRate:(S.dmode==='manual'&&S.dkind==='pct'?+S.dval:null),
+ const doc={branch:b,at:now,day:t0,no,shift:o[0],by:S.myId,otype:S.otype,cust:(S.cust||'').trim().slice(0,60),onote:(S.onote||'').trim().slice(0,160),lines,sub:t.sub,disc:t.disc,discType:t.disc?S.dmode:null,discReason:S.dmode==='manual'?S.dreason.trim():'',discStaff:S.dmode==='staff'?S.dstaff:null,discRate:S.dmode==='staff'?+set().staffRate:(S.dmode==='manual'&&S.dkind==='pct'?+S.dval:null),
   total:t.total,pay:S.pay,ref:S.pay==='Cash'?'':S.pref,tendered:r2(ten),change:r2(ten-t.total),ded:need,cost,status:'paid',bar:lines.some(l=>l.st==='bar')?'pending':null,kitchen:lines.some(l=>l.st==='kitchen')?'pending':null};
  S.busy=true;el.disabled=true;const ok=await W(()=>S.db.collection('sales').doc().set(doc));S.busy=false;
- if(ok){const ch=doc.change;resetCart();toast(`Order #${pad(no)} saved${doc.pay==='Cash'?' · change '+P(ch):''}`)}render()};
+ if(ok){const ch=doc.change;resetCart();toast(`Order #${pad(no)}${doc.cust?' for '+doc.cust:''} saved${doc.pay==='Cash'?' · change '+P(ch):''}`)}render()};
 A.ready=el=>{const st=el.dataset.st;W(()=>S.db.doc('sales/'+el.dataset.id).update({[st]:'ready',[st+'At']:Date.now(),[st+'By']:S.myId}))};
 /* voids */
 A.voidDlg=el=>openDlg(voidHtml(el.dataset.id));
@@ -987,7 +1017,8 @@ document.addEventListener('change',e=>{const t=e.target;markForm(t);
  else if(t.id==='dstaff'){S.dstaff=t.value;render()}
  else if(t.id==='rFrom'){S.from=t.value;if(!S.to)S.to=today();render()}else if(t.id==='rTo'){S.to=t.value;if(!S.from)S.from=t.value;render()}
  else if(t.id==='actRange'){S.range=t.value;render()}else if(t.id==='actP'){S.actPerson=t.value;render()}else if(t.id==='actT'){S.actType=t.value;render()}
- else if(t.id==='sday'){S.salesDay=t.value;render()}else if(t.id==='emonth'){S.expMonth=t.value;render()}
+ else if(t.id==='sday'){S.salesDay=t.value;render()}
+ else if(t.id==='salesQ'){S.salesQ=t.value.trim();render()}else if(t.id==='emonth'){S.expMonth=t.value;render()}
  else if(t.id==='bkFile'){const f=t.files?.[0];if(!f)return;f.text().then(x=>{try{const d=JSON.parse(x);if(d.app!=='Kingsman Brew')throw 0;S.restoreData=d;const n=Object.values(d.collections||{}).reduce((a,c)=>a+Object.keys(c||{}).length,0);openDlg(`<h2>Restore backup?</h2><p>Backup from ${h(d.at)} with ${n} records. Matching records are overwritten with the backup’s version; newer records stay.</p><label>Type RESTORE to confirm<input id="rsConfirm" autocomplete="off"></label><div class="bar"><button class="pri" data-act="doRestore">Restore</button></div>`)}catch{toast('That isn’t a Kingsman Brew backup file')}});t.value=''}
  else if(t.dataset.role){const tr=teamRef(t.dataset.role);W(async()=>{await S.db.doc(tr.doc).update({role:t.value});if(tr.also)await S.db.doc(tr.also).update({role:t.value});logAct('team',`Role of ${tr.cur?.name||pname(t.dataset.role.slice(4))} changed to ${ROLES[t.value]}`)},'Role updated')}
  else if(t.dataset.sb){const tr=teamRef(t.dataset.sb),cur=new Set(tr.cur?.branches||[]);t.checked?cur.add(t.dataset.b):cur.delete(t.dataset.b);W(async()=>{await S.db.doc(tr.doc).update({branches:[...cur]});if(tr.also)await S.db.doc(tr.also).update({branches:[...cur]});logAct('team',`Branches of ${tr.cur?.name||pname(t.dataset.sb.slice(4))} changed`)})}
@@ -1002,6 +1033,7 @@ document.addEventListener('input',e=>{const t=e.target;markForm(t);
  if(t.classList.contains('stf'))S.settingsDirty=true;
  if(t.id==='tend'){S.tendered=t.value;const tot=totals().total,c=r2((+t.value||0)-tot);const o=$('#chg');if(o){o.textContent=t.value?P(c):'—';o.className=t.value&&c<0?'neg':''}}
  else if(t.id==='pref')S.pref=t.value;
+ else if(t.id==='cust')S.cust=t.value;else if(t.id==='onote')S.onote=t.value;
  else if(t.id==='dval'){S.dval=t.value;const tt=totals();const c=$('#ctot');if(c)c.innerHTML=totHtml(tt);const ten=+S.tendered||0,o=$('#chg');if(o&&ten){o.textContent=P(r2(ten-tt.total));o.className=ten<tt.total?'neg':''}const cb=$('#cartbar button');if(cb)cb.textContent=`View order · ${S.cart.reduce((a,l)=>a+l.qty,0)} item(s) · ${P(tt.total)}`;const tn=$('#tend');if(tn)tn.placeholder=tt.total}
  else if(t.id==='dreason')S.dreason=t.value;
  else if(t.id==='sq'){S.stockQ=t.value;const q=t.value.toLowerCase();for(const r of $$('tr[data-nm]'))r.hidden=!!q&&!r.dataset.nm.includes(q)}
