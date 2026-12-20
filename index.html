@@ -132,6 +132,8 @@ dialog::backdrop{background:#1a0f08b0}
 .onote{margin:4px 0 6px;padding:6px 8px;border-radius:8px;background:var(--soft,rgba(160,110,60,.12));font-weight:600;font-size:14px}
 .hb .pk span,.hb .pk b{color:var(--car);font-weight:700}.hb .pk s i{background:var(--car)}
 .newopt{margin-top:6px}
+.cfm{position:fixed;inset:0;background:#0007;display:grid;place-items:center;padding:16px;z-index:5}.cfm .cfc{background:var(--panel);border-radius:18px;padding:22px;max-width:440px;width:100%;box-shadow:0 20px 60px #0008}#dlgb>.cfc{padding:4px 0}.cfc h2{margin-top:0}
+.yes{background:var(--bad);color:#fff;border:0}.yes:hover{filter:brightness(1.08)}
 .linkbtn{background:none;border:0;padding:0 2px;min-height:0;cursor:pointer;color:var(--bad);font:inherit}
 .cathd{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.cathd .sec{margin-right:auto}.cathd button{min-height:36px;padding:6px 12px;font-size:13px}
 .alist{margin:6px 0 0;padding-left:18px;display:grid;gap:6px}
@@ -719,7 +721,9 @@ V.settings=()=>{const s=set(),hist=(s.staffRates||[]).slice().reverse();S.settin
 /* ---------- dialogs ---------- */
 const dlg=$('#dlg');
 function openDlg(html){$('#dlgb').innerHTML=html;if(!dlg.open)dlg.showModal()}
-function closeDlg(){if(dlg.open)dlg.close()}
+function closeDlg(){if(dlg.open)dlg.close();S.cfGo=null}
+function confirmBox(title,body,yes,go){S.cfGo=go;const html=`<div class="cfc" role="alertdialog" aria-labelledby="cfT"><h2 id="cfT">${title}</h2><p>${body}</p><p class="note">This can’t be undone.</p><div class="bar"><button class="ghost" data-act="cfNo">No, keep it</button><button class="yes" data-act="cfYes">${yes}</button></div></div>`;
+ if(dlg.open){dlg.querySelector('.cfm')?.remove();dlg.insertAdjacentHTML('beforeend','<div class="cfm">'+html+'</div>');S.cfOnly=false}else{openDlg(html);S.cfOnly=true}setTimeout(()=>dlg.querySelector('[data-act=cfNo]')?.focus(),0)}
 function itemOpts(sel,withBlank=true){return (withBlank?'<option value="">Choose item</option>':'')+itemsSorted().map(([id,i])=>`<option value="${h(id)}"${id===sel?' selected':''}>${h(i.name)} (${h(i.unit)})</option>`).join('')}
 function ledgerHtml(id){const b=bid(),i=S.items[id];if(!i)return '';const own=isOwnerView();const rows=ledger(b,id).reverse().slice(0,100);const bb=bal(b,id),L=levels(b,id);
  const lab=r=>{const e=r.e;if(e.kind==='sale')return `Sale #${pad(e.src.no)}${e.src.status==='void'?' (void, made)':''}`;if(e.kind==='receive')return (e.src.po?'Purchase order':e.src.exp?'Purchase':'Received')+(e.src.note?' · '+e.src.note:'');if(e.kind==='waste')return 'Waste · '+(e.src.note||'');if(e.kind==='count')return r.q.open?'Opening count':`Count (system said ${qfmt(r.q.sys,i.unit)})`;return 'Adjustment'};
@@ -909,7 +913,8 @@ A.saveItem=()=>{keepMs();const F=S.IF,id=F.id,name=$('#ifName').value.trim().rep
  const ref=id?S.db.doc('items/'+id):S.db.collection('items').doc();const back=F.back;
  W(async()=>{await ref.set(d);if(old&&old.name!==name)logAct('item',`Renamed “${old.name}” to “${name}”`,{ref:ref.id});else if(!old)logAct('item',`Added item “${name}”`,{ref:ref.id})},'Item saved').then(ok=>{if(!ok)return;S.IF=null;if(back){S.items[ref.id]=d;back(ref.id)}else closeDlg()})};
 A.rmItem=el=>{const id=el.dataset.id,hm=rmItemHtml(id);if(hm)return openDlg(hm);
- if(S.confirmRm!==id){S.confirmRm=id;return toast('Tap Remove item again to confirm')}S.confirmRm=null;
+ confirmBox(`Remove “${h(S.items[id]?.name||'')}”?`,'Are you sure you want to remove this ingredient from the inventory? No recipe uses it.','Yes, remove',()=>A.rmItemGo(id))};
+A.rmItemGo=id=>{if(!S.items[id])return;
  W(async()=>{await S.db.doc('items/'+id).update({active:false});logAct('item',`Removed item “${S.items[id].name}”`,{ref:id})},'Item removed').then(ok=>ok&&closeDlg())};
 A.doReplace=el=>{const id=el.dataset.id,w=$('#rpWith').value;if(!w||w===id)return toast('Choose a replacement');
  const sw=(rec,disp)=>{if(!rec||!(id in rec))return [rec,disp];const r={...rec};r[w]=r2((r[w]||0)+r[id]);delete r[id];const d={...(disp||{})};delete d[id];delete d[w];return [r,d]};
@@ -972,17 +977,23 @@ function describeDiff(o,n,pending){const out=[];for(const s of n.sizes){const x=
  for(const x of o.sizes)if(!n.sizes.some(s=>s.n===x.n))out.push(`removed ${x.n||'size'}`);
  if(pending)out.push('price change sent for approval');if(o.name!==n.name)out.push(`renamed from ${o.name}`);return out.join('; ')||'no recipe changes'}
 A.delCat=el=>{if(!isOwnerView())return;const c=el.dataset.c,l=Object.entries(S.menu).filter(([,m])=>m.cat===c),oth=L('cats').filter(x=>x!==c);
- if(!l.length){S.delCat={c};return A.delCatGo({dataset:{m:'none'}})}
+ if(!l.length){S.delCat={c};return confirmBox(`Delete category “${h(c)}”?`,'Are you sure you want to delete this category? It has no menu items.','Yes, delete category',()=>A.delCatRun('none'))}
  S.delCat={c};openDlg(`<h2>Delete “${h(c)}”</h2><p>${l.length} menu item${l.length>1?'s are':' is'} in this category: ${h(l.map(([,m])=>m.name).slice(0,8).join(', '))}${l.length>8?'…':''}.</p>
  ${oth.length?`<label>Move them to<select id="dcTo">${oth.map(x=>`<option>${h(x)}</option>`).join('')}</select></label><div class="bar"><button class="pri" data-act="delCatGo" data-m="move">Move items and delete category</button></div>`:''}
  <p class="note" style="margin-top:14px">Or delete the items too. Past sales keep their records.</p><div class="bar"><button class="ghost danger" data-act="delCatGo" data-m="all">Delete category and its ${l.length} item${l.length>1?'s':''}</button></div>`)};
-A.delCatGo=el=>{if(!isOwnerView()||!S.delCat)return;const c=S.delCat.c,m=el.dataset.m,to=m==='move'?$('#dcTo').value:null,l=Object.entries(S.menu).filter(([,x])=>x.cat===c);
- if(m==='all'&&S.confirmDel!=='cat:'+c){S.confirmDel='cat:'+c;return toast('Tap again to confirm deleting the items')}S.confirmDel=null;
+A.delCatGo=el=>{if(!isOwnerView()||!S.delCat)return;const c=S.delCat.c,m=el.dataset.m,n=Object.values(S.menu).filter(x=>x.cat===c).length;
+ if(m==='move'){const to=$('#dcTo').value;S.delCat.to=to;return confirmBox(`Delete category “${h(c)}”?`,`Are you sure? Its ${n} menu item${n>1?'s':''} will move to “${h(to)}”.`,'Yes, move and delete',()=>A.delCatRun('move'))}
+ confirmBox(`Delete “${h(c)}” and its ${n} item${n>1?'s':''}?`,`Are you sure you want to delete this category <b>and all ${n} menu item${n>1?'s':''} in it</b>, with their recipes? Past sales keep their records.`,'Yes, delete all',()=>A.delCatRun('all'))};
+A.delCatRun=m=>{if(!isOwnerView()||!S.delCat)return;const c=S.delCat.c,to=m==='move'?S.delCat.to:null,l=Object.entries(S.menu).filter(([,x])=>x.cat===c);
  const cur=(set().lists||{}).cats,base=Array.isArray(cur)&&cur.length?cur:CATS;
  W(async()=>{for(const [id] of l){if(m==='move')await S.db.doc('menu/'+id).update({cat:to});else if(m==='all')await S.db.doc('menu/'+id).delete()}
   await S.db.doc('settings/main').update({lists:{...(set().lists||{}),cats:base.filter(x=>norm(x)!==norm(c))}});
   logAct('recipe',`Deleted menu category ${c}${m==='move'?`, moved ${l.length} item(s) to ${to}`:m==='all'?` and its ${l.length} item(s)`:''}`)},`Category “${c}” deleted`).then(ok=>{if(ok){S.delCat=null;closeDlg();render()}})};
-A.eDel=()=>{const E=S.E;if(!isOwnerView())return toast('Only an owner can delete');if(S.confirmDel!==E.id){S.confirmDel=E.id;return toast('Tap Delete again to confirm')}S.confirmDel=null;const coll={menu:'menu',addon:'addons',choice:'choices'}[E.kind];
+A.cfNo=()=>{S.cfGo=null;if(S.cfOnly)closeDlg();else dlg.querySelector('.cfm')?.remove()};
+A.cfYes=()=>{const g=S.cfGo;S.cfGo=null;if(S.cfOnly)closeDlg();else dlg.querySelector('.cfm')?.remove();g&&g()};
+A.eDel=()=>{const E=S.E;if(!isOwnerView())return toast('Only an owner can delete');const kn={menu:'menu item',addon:'add-on',choice:'choice group'}[E.kind];
+ confirmBox(`Delete “${h(E.name)}”?`,`Are you sure you want to delete this ${kn}${E.kind==='menu'?' and its recipe':''}? ${E.kind==='menu'?'It disappears from the POS. Past sales keep their records.':E.kind==='choice'?'It is also taken off every menu item that uses it.':'It is taken off the POS.'}`,'Yes, delete',()=>A.eDelGo())};
+A.eDelGo=()=>{const E=S.E;if(!E||!isOwnerView())return;const coll={menu:'menu',addon:'addons',choice:'choices'}[E.kind];
  W(async()=>{if(E.kind==='choice')for(const [mid,m] of Object.entries(S.menu))if((m.groups||[]).includes(E.id))await S.db.doc('menu/'+mid).update({groups:m.groups.filter(g=>g!==E.id)});await S.db.doc(coll+'/'+E.id).delete();logAct('recipe',`Deleted ${E.kind==='menu'?'menu item':E.kind==='addon'?'add-on':'choice group'} ${E.name}`)},'Deleted').then(ok=>ok&&closeDlg())};
 /* team */
 A.addEmp=()=>{const name=$('#nmName').value.trim(),email=norm($('#nmEmail').value),role_=$('#nmRole').value,brs=$$('.nmB:checked').map(c=>c.value);
