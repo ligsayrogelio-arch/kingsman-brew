@@ -240,7 +240,7 @@ const LIB=[
 const S={db:null,user:null,dl:null,myId:null,myEmail:null,isOwner:false,ready:new Set(),names:{},
 staff:{},invites:{},seen:{},branches:{},items:{},menu:{},addons:{},choices:{},moves:{},sales:{},shifts:{},expenses:{},pos:{},requests:{},settings:{},approvals:{},log:{},
 view:null,branch:null,preview:null,cat:'All',cart:[],otype:'Dine-in',dmode:'none',dkind:'pct',dval:'',dreason:'',dstaff:'',pay:'Cash',tendered:'',pref:'',short:null,
-range:'today',from:'',to:'',stockQ:'',stockG:'All',salesDay:'',actPerson:'',actType:'',ver:0,dirty:false,slow:false,salesOn:false,busy:false,animKey:'',lastClose:null};
+range:'shift',from:'',to:'',stockQ:'',stockG:'All',salesDay:'',actPerson:'',actType:'',ver:0,dirty:false,slow:false,salesOn:false,busy:false,animKey:'',lastClose:null};
 
 /* ---------- identity & access ---------- */
 const set=()=>S.settings.main||{};
@@ -447,15 +447,17 @@ V.orders=()=>{const b=bid(),r=role(),t=today();
  return `<div class="head"><div><h1>Order tickets</h1><p>${h(bname(b))} · today. Tickets turn red after 12 minutes.</p></div></div><div class="boards">${sts.map(col).join('')}</div>`};
 
 /* ---------- Sales list & voids ---------- */
-V.sales=()=>{const b=bid(),d=S.salesDay||today(),lim=+(set().voidLimit??200),r=role(),q=norm(S.salesQ||'');
- const list=Object.entries(S.sales).filter(([,s])=>s.branch===b&&(q?norm(s.cust||'').includes(q):s.day===d)).sort((a,c)=>c[1].at-a[1].at).slice(0,q?200:1e9);
- const ok=list.filter(([,s])=>s.status!=='void');
- return `<div class="head"><div><h1>Sales</h1><p>${h(bname(b))} · ${q?`customer “${h(S.salesQ)}”, all dates · `:''}${ok.length} orders · ${P(ok.reduce((a,[,s])=>a+s.total,0))}</p></div><div class="row nf" style="flex:0 1 460px"><label>Find customer<input id="salesQ" type="search" value="${h(S.salesQ||'')}" placeholder="Name, then Enter" autocomplete="off"></label><label${q?' hidden':''}>Date<input type="date" id="sday" value="${h(d)}" max="${today()}"></label></div></div>
- ${list.length?`<div class="tw"><table class="stack"><thead><tr><th>#</th><th>Time</th><th>Customer</th><th>Items</th><th>Paid</th><th>Discount</th><th class="n">Total</th><th>By</th><th>Status</th><th></th></tr></thead><tbody>${list.map(([id,s])=>{
+V.sales=()=>{const b=bid(),osx=openShift(b)?.[1],d=S.salesDay||(osx?.openAt?dayOf(osx.openAt):today()),lim=+(set().voidLimit??200),r=role(),q=norm(S.salesQ||'');
+ const list=Object.entries(S.sales).filter(([,s])=>s.branch===b&&(q?norm(s.cust||'').includes(q):sday(s)===d)).sort((a,c)=>c[1].at-a[1].at).slice(0,q?200:1e9);
+ const grp=[...list.reduce((m,x)=>m.set(x[1].shift,[...(m.get(x[1].shift)||[]),x]),new Map())];
+ const tbl=l=>`<div class="tw"><table class="stack"><thead><tr><th>#</th><th>Time</th><th>Customer</th><th>Items</th><th>Paid</th><th>Discount</th><th class="n">Total</th><th>By</th><th>Status</th><th></th></tr></thead><tbody>${l.map(([id,s])=>{
   const st=s.status==='void'?`<span class="tag out">Void</span><br><span class="note">${h(s.void?.reason||'')}</span>`:s.voidReq?`<span class="tag low">Void requested</span><br><span class="note">${h(s.voidReq.reason)}</span>`:'<span class="tag ok">Paid</span>';
   let act='';if(s.status!=='void'){if(s.voidReq){if(top(r)||(r==='manager'&&s.total<=lim&&s.voidReq.by!==S.myId))act=`<div class="acts"><button class="dark" data-act="approveVoid" data-id="${h(id)}">Approve void</button><button class="ghost" data-act="rejectVoid" data-id="${h(id)}">Reject</button></div>`}
    else if(isMgr()||r==='cashier')act=`<button class="ghost danger" data-act="voidDlg" data-id="${h(id)}">${r==='cashier'||(r==='manager'&&s.total>lim)?'Request void':'Void'}</button>`}
-  return `<tr><td>${pad(s.no)}</td><td>${q?h(dLabel(s.day))+' ':''}${h(tm(s.at))}</td><td>${s.cust?`<b>${h(s.cust)}</b>`:''}</td><td>${s.lines.map(l=>`${+l.qty||0}× ${h(l.name)}${l.size?' ('+h(l.size)+')':''}`).join(', ')}${s.onote?`<br><span class="note">Order note: ${h(s.onote)}</span>`:''}</td><td>${h(s.pay)}${s.ref?' · '+h(s.ref):''}</td><td>${s.disc?`${P(s.disc)} <span class="note">${h(s.discType==='staff'?'Staff: '+pname(s.discStaff):s.discReason||'')}</span>`:''}</td><td class="n">${P(s.total)}</td><td>${h(pname(s.by))}</td><td>${st}</td><td>${act}</td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty card soft">${q?'No orders for that customer name.':'No sales on this day.'}</div>`}
+  return `<tr><td>${pad(s.no)}</td><td>${q||s.day!==d?h(dLabel(s.day))+' ':''}${h(tm(s.at))}</td><td>${s.cust?`<b>${h(s.cust)}</b>`:''}</td><td>${s.lines.map(l=>`${+l.qty||0}× ${h(l.name)}${l.size?' ('+h(l.size)+')':''}`).join(', ')}${s.onote?`<br><span class="note">Order note: ${h(s.onote)}</span>`:''}</td><td>${h(s.pay)}${s.ref?' · '+h(s.ref):''}</td><td>${s.disc?`${P(s.disc)} <span class="note">${h(s.discType==='staff'?'Staff: '+pname(s.discStaff):s.discReason||'')}</span>`:''}</td><td class="n">${P(s.total)}</td><td>${h(pname(s.by))}</td><td>${st}</td><td>${act}</td></tr>`}).join('')}</tbody></table></div>`;
+ const ok=list.filter(([,s])=>s.status!=='void');
+ return `<div class="head"><div><h1>Sales</h1><p>${h(bname(b))} · ${q?`customer “${h(S.salesQ)}”, all dates · `:''}${ok.length} orders · ${P(ok.reduce((a,[,s])=>a+s.total,0))}</p></div><div class="row nf" style="flex:0 1 460px"><label>Find customer<input id="salesQ" type="search" value="${h(S.salesQ||'')}" placeholder="Name, then Enter" autocomplete="off"></label><label${q?' hidden':''}>Shift date<input type="date" id="sday" value="${h(d)}" max="${today()}"></label></div></div>
+ ${list.length?(q?tbl(list):grp.map(([id,l])=>{const o=l.filter(([,s])=>s.status!=='void');return `<h2 class="sec">Shift: ${h(shSpan(S.shifts[id]))}</h2><p class="mute" style="margin:-4px 0 10px">${o.length} orders · <b>${P(o.reduce((a,[,s])=>a+s.total,0))}</b></p>${tbl(l)}`}).join('')):`<div class="empty card soft">${q?'No orders for that customer name.':'No sales in shifts opened on this date.'}</div>`}
  <p class="note">Manager voids over ${P0(lim)}, and all voids asked for by cashiers, wait for approval. Selling continues meanwhile.</p>`};
 function voidHtml(id){const s=S.sales[id];const made=s.bar==='ready'||s.kitchen==='ready';
  return `<h2>Void order #${pad(s.no)}</h2><p class="mute">${s.cust?h(s.cust)+' · ':''}${P(s.total)} · ${h(s.pay)} · ${h(tm(s.at))}</p>
@@ -556,13 +558,36 @@ function purchaseHtml(){const PU=S.PU,b=PU.po?S.pos[PU.po]?.branch:bid(),o=openS
  <p class="note">Total: <b id="puTot">${P(PU.rows.reduce((a,r)=>a+(+r.c||0),0))}</b></p>
  <div class="bar"><button class="pri" data-act="savePurchase">${PU.po?'Receive into stock':'Save purchase'}</button></div>`}
 
+/* ---------- Shift grouping: a sale belongs to its shift, and a shift to the day it opened ---------- */
+const sday=s=>{const x=S.shifts[s.shift];return x?.openAt?dayOf(x.openAt):s.day};
+const shSpan=x=>{if(!x)return 'No shift';const c=x.status==='closed'&&x.closeAt;return dt(x.openAt)+' – '+(c?(dayOf(c)===dayOf(x.openAt)?tm(c):dt(c)):'open now')};
+const shiftsOf=brs=>Object.entries(S.shifts).filter(([,x])=>brs.includes(x.branch)&&x.openAt).sort((x,y)=>x[1].openAt-y[1].openAt);
+const byShift=()=>S.range==='shift'||S.range==='pshift';
+/* what the chosen period covers: whole shifts for sales, dates (or the shift's own hours) for everything else */
+function scope(a,z,brs){
+ if(!byShift()){const inR=d=>d>=a&&d<=z;return {sale:s=>brs.includes(s.branch)&&inR(sday(s)),at:(b,ms,day)=>inR(day||dayOf(ms)),shift:x=>inR(dayOf(x.openAt)),
+  saleBefore:s=>sday(s)<a,before:(b,ms,day)=>(day||dayOf(ms))<a,upTo:(b,ms,day)=>(day||dayOf(ms))<=z}}
+ const W={};for(const b of brs){const l=shiftsOf([b]),x=l[l.length-(S.range==='shift'?1:2)];if(x)W[b]={id:x[0],a:x[1].openAt,z:x[1].status==='closed'?x[1].closeAt:Infinity,x:x[1]}}
+ return {W,sale:s=>brs.includes(s.branch)&&!!W[s.branch]&&s.shift===W[s.branch].id,at:(b,ms)=>!!W[b]&&ms>=W[b].a&&ms<=W[b].z,shift:x=>W[x.branch]?.x===x,
+  saleBefore:s=>!!W[s.branch]&&s.shift!==W[s.branch].id&&s.at<W[s.branch].a,before:(b,ms)=>!!W[b]&&ms<W[b].a,upTo:(b,ms)=>!!W[b]&&ms<=W[b].z}}
+/* one row per shift, oldest first, with the running total */
+function shiftRows(brs,sc){let l=shiftsOf(brs);
+ if(sc.W){const end=Math.max(0,...Object.values(sc.W).map(w=>w.a));l=l.filter(([,x])=>x.openAt<=end).slice(-8)}else l=l.filter(([,x])=>sc.shift(x));
+ const m=new Map(l.map(([id,x])=>[id,{id,x,n:0,cash:0,other:0,t:0,on:!!sc.W&&sc.shift(x)}]));
+ for(const s of Object.values(S.sales)){if(s.status==='void'||!brs.includes(s.branch))continue;let r=m.get(s.shift);
+  if(!r){if(sc.W||S.shifts[s.shift]||!sc.sale(s))continue;r={id:s.shift,x:null,n:0,cash:0,other:0,t:0};m.set(s.shift,r)}
+  r.n++;r.t+=s.total;if(s.pay==='Cash')r.cash+=s.total;else r.other+=s.total}
+ let run=0;return [...m.values()].map(r=>({...r,run:run=r2(run+r.t)}))}
+function shiftCard(rows,brs,single){return `<div class="card stack-gap" style="margin-bottom:16px"><h2>Sales by shift</h2><p class="note">Each shift counts from opening to closing, even past midnight. ${single?'Recent shifts, newest first.':'Newest first.'} The cumulative total adds up from the oldest shift listed.</p>
+ ${rows.length?`<div class="tw"><table class="stack"><thead><tr><th>Shift</th>${brs.length>1?'<th>Branch</th>':''}<th>Opened by</th><th class="n">Orders</th><th class="n">Cash</th><th class="n">GCash / card</th><th class="n">Shift sales</th><th class="n">Cumulative</th></tr></thead><tbody>${rows.slice().reverse().map(r=>`<tr><td><b>${h(shSpan(r.x))}</b></td>${brs.length>1?`<td>${h(r.x?bname(r.x.branch):'—')}</td>`:''}<td>${h(r.x?pname(r.x.openBy):'—')}</td><td class="n">${r.n}</td><td class="n">${P(r.cash)}</td><td class="n">${P(r.other)}</td><td class="n"><b>${P(r.t)}</b></td><td class="n">${P(r.run)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="mute">No shifts in this period.</p>'}</div>`}
+
 /* ---------- Dashboard ---------- */
 function rangeDays(){const t=today();switch(S.range){case 'yday':{const y=addDays(t,-1);return [y,y]}case '7d':return [addDays(t,-6),t];case '30d':return [addDays(t,-29),t];case 'month':return [t.slice(0,8)+'01',t];case 'custom':{let a=S.from||t,z=S.to||t;if(a>z)[a,z]=[z,a];return [a,z]}default:return [t,t]}}
 function lineW(b,l){const m=S.menu[l.m],sz=m?.sizes?.find(x=>(x.n||'')===(l.size||''))||m?.sizes?.[0];if(!sz)return 0;
  const ch=(l.ch||[]).map(c=>{const o=(S.choices[c.g]?.options||[]).find(x=>x.n===c.n);return {swap:o?.swap,recipe:o?.recipe}});
  const ad=(l.add||[]).map(a=>({recipe:S.addons[a.id]?.recipe}));return needFor([{recipe:sz.recipe,qty:l.qty,ch,add:ad}],b).cost}
-function menuPerf(a,z,brs){const g={};
- for(const [id,s] of Object.entries(S.sales)){if(s.status==='void'||!brs.includes(s.branch)||s.day<a||s.day>z)continue;
+function menuPerf(a,z,brs){const sc0=scope(a,z,brs);const g={};
+ for(const [id,s] of Object.entries(S.sales)){if(s.status==='void'||!sc0.sale(s))continue;
   const gross=s.lines.map(l=>saleEach(l)*l.qty),gs=gross.reduce((x,v)=>x+v,0)||1,f=(+s.total||0)/gs,ws=s.lines.map(l=>lineW(s.branch,l)),wt=ws.reduce((x,v)=>x+v,0),sc=saleCost(s,id);
   s.lines.forEach((l,i)=>{const k=l.name;const r=g[k]=g[k]||{q:0,rev:0,cost:0,st:l.st};r.q+=+l.qty||0;r.rev+=gross[i]*f;r.cost+=wt>0?sc*ws[i]/wt:sc*gross[i]/gs})}
  return Object.entries(g).map(([n,r])=>({n,...r,rev:r2(r.rev),cost:r2(r.cost),gp:r2(r.rev-r.cost),mg:r.rev?(r.rev-r.cost)/r.rev*100:0}))}
@@ -574,56 +599,56 @@ function perfHtml(a,z,brs,lbl){const rows=menuPerf(a,z,brs);if(!rows.length)retu
  <div class="seg nf" style="max-width:420px">${[['gp','Profit'],['rev','Sales'],['q','Sold'],['mg','Margin']].map(([kk,l])=>`<button data-act="perfSort" data-k="${kk}" aria-pressed="${k===kk}">${l}</button>`).join('')}</div></div>
  <p>Top earner: <b>${h(best.n)}</b>, ${P0(best.gp)} profit (${N(best.gp/tg*100,0)}% of all menu profit).${low?` Lowest margin: <b>${h(low.n)}</b> at ${N(low.mg,0)}%, against ${N(avgM,0)}% on average. Worth checking its price or recipe.`:''}</p>
  <div class="tw"><table class="stack"><thead><tr><th>Item</th><th class="n">Sold</th><th class="n">Sales</th><th class="n">Cost</th><th class="n">Profit</th><th class="n">Margin</th><th>Share of profit</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${h(r.n)}</b> <span class="note">${r.st==='kitchen'?'Kitchen':'Coffee bar'}</span></td><td class="n">${N(r.q,0)}</td><td class="n">${P(r.rev)}</td><td class="n">${P(r.cost)}</td><td class="n ${r.gp<0?'neg':''}">${P(r.gp)}</td><td class="n ${r.mg<avgM-15?'neg':''}">${N(r.mg,0)}%</td><td><div class="hb"><div><s><i data-w="${Math.max(r.gp/tg*100,0).toFixed(1)}"></i></s></div></div></td></tr>`).join('')}</tbody></table></div></div>`}
-function statements(a,z,brs){const inR=d=>d>=a&&d<=z;const sales=Object.values(S.sales).filter(s=>s.status!=='void'&&brs.includes(s.branch)&&inR(s.day));
- const net=r2(sales.reduce((x,s)=>x+s.total,0)),cogs=r2(Object.entries(S.sales).filter(([,s])=>s.status!=='void'&&brs.includes(s.branch)&&inR(s.day)).reduce((x,[id,s])=>x+saleCost(s,id),0));
- let shrink=0,over=0;for(const [id,s] of Object.entries(S.sales))if(s.status==='void'&&s.keepStock&&brs.includes(s.branch)&&inR(s.day))shrink+=saleCost(s,id);
- for(const b of brs)for(const v of engine(b).vals)if(inR(dayOf(v.at))){if(v.val<0)shrink+=-v.val;else over+=v.val}
+function statements(a,z,brs){const sc=scope(a,z,brs);const sales=Object.values(S.sales).filter(s=>s.status!=='void'&&sc.sale(s));
+ const net=r2(sales.reduce((x,s)=>x+s.total,0)),cogs=r2(Object.entries(S.sales).filter(([,s])=>s.status!=='void'&&sc.sale(s)).reduce((x,[id,s])=>x+saleCost(s,id),0));
+ let shrink=0,over=0;for(const [id,s] of Object.entries(S.sales))if(s.status==='void'&&s.keepStock&&sc.sale(s))shrink+=saleCost(s,id);
+ for(const b of brs)for(const v of engine(b).vals)if(sc.at(b,v.at)){if(v.val<0)shrink+=-v.val;else over+=v.val}
  const ex=Object.values(S.expenses).filter(e=>brs.includes(e.branch));const amt=e=>+e.total||+e.amount||0;
- const opexInc=r2(ex.filter(e=>e.kind!=='purchase'&&inR(eday(e))).reduce((x,e)=>x+amt(e),0));
- const paidDay=e=>e.pay==='credit'?(e.paid?dayOf(e.paidAt):null):eday(e);
- const purPaid=r2(ex.filter(e=>e.kind==='purchase'&&paidDay(e)&&inR(paidDay(e))).reduce((x,e)=>x+amt(e),0));
- const opexPaid=r2(ex.filter(e=>e.kind!=='purchase'&&paidDay(e)&&inR(paidDay(e))).reduce((x,e)=>x+amt(e),0));
+ const opexInc=r2(ex.filter(e=>e.kind!=='purchase'&&sc.at(e.branch,e.at,eday(e))).reduce((x,e)=>x+amt(e),0));
+ const paidIn=(e,f)=>e.pay==='credit'?!!e.paid&&f(e.branch,e.paidAt):f(e.branch,e.at,eday(e));
+ const purPaid=r2(ex.filter(e=>e.kind==='purchase'&&paidIn(e,sc.at)).reduce((x,e)=>x+amt(e),0));
+ const opexPaid=r2(ex.filter(e=>e.kind!=='purchase'&&paidIn(e,sc.at)).reduce((x,e)=>x+amt(e),0));
  const byPay={Cash:0,GCash:0,Card:0};for(const s of sales)byPay[s.pay]=(byPay[s.pay]||0)+s.total;
  const allSales=Object.values(S.sales).filter(s=>s.status!=='void'&&brs.includes(s.branch));
- const cum=day=>{let c=0;for(const s of allSales)if(s.day<day)c+=s.total;for(const e of ex){const p=paidDay(e);if(p&&p<day)c-=amt(e)}return r2(c)};
- const payables=r2(ex.filter(e=>e.pay==='credit'&&eday(e)<=z&&!(e.paid&&dayOf(e.paidAt)<=z)).reduce((x,e)=>x+amt(e),0));
+ let c0=0;for(const s of allSales)if(sc.saleBefore(s))c0+=s.total;for(const e of ex)if(paidIn(e,sc.before))c0-=amt(e);
+ const payables=r2(ex.filter(e=>e.pay==='credit'&&sc.upTo(e.branch,e.at,eday(e))&&!(e.paid&&sc.upTo(e.branch,e.paidAt))).reduce((x,e)=>x+amt(e),0));
  const gp=r2(net-cogs-shrink+over);
- return {net,cogs,shrink:r2(shrink),over:r2(over),gp,opexInc,ni:r2(gp-opexInc),byPay,cashIn:net,purPaid,opexPaid,flow:r2(net-purPaid-opexPaid),open:cum(a),close:cum(addDays(z,1)),payables}}
+ return {net,cogs,shrink:r2(shrink),over:r2(over),gp,opexInc,ni:r2(gp-opexInc),byPay,cashIn:net,purPaid,opexPaid,flow:r2(net-purPaid-opexPaid),open:r2(c0),close:r2(c0+net-purPaid-opexPaid),payables}}
 V.dash=()=>{const [a,z]=rangeDays(),own=isOwnerView(),brs=S.branch==='all'?myBranches():[S.branch];
- const inR=d=>d>=a&&d<=z;
- const sales=Object.values(S.sales).filter(s=>s.status!=='void'&&brs.includes(s.branch)&&inR(s.day));
- const voids=Object.values(S.sales).filter(s=>s.status==='void'&&brs.includes(s.branch)&&inR(s.day));
+ const sc=scope(a,z,brs),single=byShift();
+ const sales=Object.values(S.sales).filter(s=>s.status!=='void'&&sc.sale(s));
+ const voids=Object.values(S.sales).filter(s=>s.status==='void'&&sc.sale(s));
  const net=r2(sales.reduce((x,s)=>x+s.total,0)),disc=r2(sales.reduce((x,s)=>x+(+s.disc||0),0));
  const St=own?statements(a,z,brs):null;
- let series;if(a===z){series=[];for(let hh=6;hh<=22;hh++)series.push([hh<12?hh+'a':hh===12?'12p':(hh-12)+'p',0]);for(const s of sales){const hh=new Date(s.at).getHours();series[Math.min(Math.max(hh-6,0),16)][1]+=s.total}}
- else{series=[];for(let d=a;d<=z;d=addDays(d,1))series.push([d,0]);const ix=Object.fromEntries(series.map((x,i)=>[x[0],i]));for(const s of sales)if(s.day in ix)series[ix[s.day]][1]+=s.total;series=series.map(([d,v])=>[dLabel(d),v])}
- const mx=Math.max(1,...series.map(x=>x[1])),every=Math.ceil(series.length/10);
+ const srows=shiftRows(brs,sc),series=srows.map(r=>[r.x?dt(r.x.openAt)+(brs.length>1?' · '+bname(r.x.branch):''):'No shift',r.t,r.on]);
+ const mx=Math.max(1,...series.map(x=>x[1])),every=Math.ceil(series.length/4);
  const top={},stn={bar:0,kitchen:0},pay={};
  for(const s of sales){pay[s.pay]=(pay[s.pay]||0)+s.total;for(const l of s.lines){const amt=saleEach(l)*l.qty;top[l.name]=top[l.name]||{q:0,a:0};top[l.name].q+=l.qty;top[l.name].a+=amt;stn[l.st]=(stn[l.st]||0)+amt}}
  const nd=Math.max(1,Math.round((dayStart(z<today()?z:today())-dayStart(a))/864e5)+1),hrs=Array.from({length:24},()=>[0,0]);for(const s of sales){const hh=new Date(s.at).getHours();hrs[hh][0]++;hrs[hh][1]+=s.total}
  const used=hrs.map((x,i)=>x[0]?i:-1).filter(i=>i>=0),hl=i=>{const f=x=>x===0?'12 AM':x<12?x+' AM':x===12?'12 PM':(x-12)+' PM';return f(i)+'–'+f((i+1)%24)};
- const busy=used.length?(()=>{const lo=used[0],hi=used[used.length-1],mo=Math.max(...hrs.map(x=>x[0])),pk=hrs.findIndex(x=>x[0]===mo),avg=v=>nd>1?(v>0&&v/nd<.1?'<0.1':N(v/nd,1)):v;
-  const wk={};if(nd>=7)for(const s of sales){const w=new Date(dayStart(s.day)).getDay();wk[w]=wk[w]||[0,0];wk[w][0]++;wk[w][1]+=s.total}
+ const busy=used.length?(()=>{const lo=nd===1?new Date(Math.min(...sales.map(s=>s.at))).getHours():used[0],seq=hrs.map((_,i)=>(lo+i)%24);while(!hrs[seq[seq.length-1]][0])seq.pop();const mo=Math.max(...hrs.map(x=>x[0])),pk=hrs.findIndex(x=>x[0]===mo),avg=v=>nd>1?(v>0&&v/nd<.1?'<0.1':N(v/nd,1)):v;
+  const wk={};if(nd>=7)for(const s of sales){const w=new Date(dayStart(sday(s))).getDay();wk[w]=wk[w]||[0,0];wk[w][0]++;wk[w][1]+=s.total}
   const wn=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],wmax=Math.max(1,...Object.values(wk).map(x=>x[0]));
   return `<p>Busiest hour: <b>${hl(pk)}</b>, ${nd>1?`about ${avg(mo)} orders a day`:`${mo} order${mo>1?'s':''}`}.</p>
-  <div class="hb">${hrs.slice(lo,hi+1).map((x,j)=>`<div${lo+j===pk?' class="pk"':''}><span>${hl(lo+j)}</span><b>${nd>1?avg(x[0])+' /day':x[0]}${x[0]?` <span class="note">${P0(x[1]/nd)}</span>`:''}</b><s><i data-w="${Math.max(x[0]/mo*100,x[0]?2:0).toFixed(1)}"></i></s></div>`).join('')}</div>
+  <div class="hb">${seq.map(i=>[hrs[i],i]).map(([x,i])=>`<div${i===pk?' class="pk"':''}><span>${hl(i)}</span><b>${nd>1?avg(x[0])+' /day':x[0]}${x[0]?` <span class="note">${P0(x[1]/nd)}</span>`:''}</b><s><i data-w="${Math.max(x[0]/mo*100,x[0]?2:0).toFixed(1)}"></i></s></div>`).join('')}</div>
   ${nd>=7?`<h3>By day of the week</h3><div class="hb">${[1,2,3,4,5,6,0].map(w=>{const x=wk[w]||[0,0];return `<div><span>${wn[w]}</span><b>${x[0]} order${x[0]===1?'':'s'} <span class="note">${P0(x[1])}</span></b><s><i data-w="${Math.max(x[0]/wmax*100,x[0]?2:0).toFixed(1)}"></i></s></div>`}).join('')}</div>`:''}
   <p class="note">${nd>1?`Averaged over ${nd} days. `:''}Orders per hour help plan staffing and prep before the rush.</p>`})():'<p class="mute">No sales in this period.</p>';
  const topL=Object.entries(top).sort((x,y)=>y[1].a-x[1].a).slice(0,8);
  const hb=(rows,cls='')=>{const m=Math.max(1,...rows.map(r=>r[1]));return `<div class="hb ${cls}">${rows.map(([l,v,sub])=>`<div><span>${h(l)}${sub?` <span class="note">${h(sub)}</span>`:''}</span><b>${numEl(v,'p0')}</b><s><i data-w="${Math.max(v/m*100,1).toFixed(1)}"></i></s></div>`).join('')}</div>`};
- const shifts=Object.values(S.shifts).filter(s=>s.status==='closed'&&brs.includes(s.branch)&&inR(dayOf(s.closeAt)));
+ const shifts=Object.values(S.shifts).filter(s=>s.status==='closed'&&brs.includes(s.branch)&&sc.shift(s));
  const short=r2(shifts.reduce((x,s)=>x+(s.variance||0),0));
  const lowL=[];for(const b of brs){for(const [id,i] of itemsSorted()){const bb=bal(b,id);if(bb<=levels(b,id).ro)lowL.push([i.name+(brs.length>1?' · '+bname(b):''),bb,i.unit])}}
- const lbl={today:'today',yday:'yesterday','7d':'in the last 7 days','30d':'in the last 30 days',month:'this month',custom:a===z?'on '+dLabel(a):`from ${dLabel(a)} to ${dLabel(z)}`}[S.range];
+ const lbl={shift:'in the latest shift',pshift:'in the previous shift',today:'today',yday:'yesterday','7d':'in the last 7 days','30d':'in the last 30 days',month:'this month',custom:a===z?'on '+dLabel(a):`from ${dLabel(a)} to ${dLabel(z)}`}[S.range];
  const k=(l,v,f='p0',st='')=>`<div class="kpi"><small>${l}</small><b ${st}>${numEl(v,f)}</b></div>`;
- return `${own?ownerTop()+alertsHtml(brs,false):''}<div class="head"><div class="seg" style="max-width:620px">${[['today','Today'],['yday','Yesterday'],['7d','7 days'],['30d','30 days'],['month','This month'],['custom','Custom']].map(([kk,l])=>`<button data-act="range" data-r="${kk}" aria-pressed="${S.range===kk}">${l}</button>`).join('')}</div>
+ return `${own?ownerTop()+alertsHtml(brs,false):''}<div class="head"><div class="seg" style="max-width:820px">${[['shift','Latest shift'],['pshift','Previous shift'],['today','Today'],['yday','Yesterday'],['7d','7 days'],['30d','30 days'],['month','This month'],['custom','Custom']].map(([kk,l])=>`<button data-act="range" data-r="${kk}" aria-pressed="${S.range===kk}">${l}</button>`).join('')}</div>
  ${S.range==='custom'?`<div class="row nf" style="flex:0 1 380px"><label>From<input type="date" id="rFrom" value="${h(a)}" max="${today()}"></label><label>To<input type="date" id="rTo" value="${h(z)}" max="${today()}"></label></div>`:''}</div>
  ${!S.isOwner&&S.salesSince&&dayStart(a)<S.salesSince?`<div class="banner"><span>Only sales from ${h(dLabel(dayOf(S.salesSince)))} onward are loaded on this device.</span></div>`:''}
- <section class="hero"><div><h1><span class="gold">${numEl(net,'p0')}</span> in sales ${h(lbl)}</h1><p>${h(S.branch==='all'?'All branches':bname(S.branch))} · ${sales.length} orders${voids.length?` · ${voids.length} voided`:''}</p>
- <div class="cols" aria-label="Sales ${a===z?'by hour':'by day'}">${series.map(([l,v],i)=>`<div title="${h(l)}: ${P0(v)}"><i data-w="${(v/mx*100).toFixed(1)}" data-p="height"></i><span>${i%every===0?h(l):'&nbsp;'}</span></div>`).join('')}</div></div>
+ <section class="hero"><div><h1><span class="gold">${numEl(net,'p0')}</span> in sales ${h(lbl)}</h1><p>${h(S.branch==='all'?'All branches':bname(S.branch))} · ${sales.length} orders${voids.length?` · ${voids.length} voided`:''}${single?Object.values(sc.W).map(w=>`<br>${brs.length>1?h(bname(w.x.branch))+': ':''}${h(shSpan(w.x))}`).join(''):''}</p>
+ <div class="cols" aria-label="Sales by shift">${series.map(([l,v,on],i)=>`<div title="${h(l)}: ${P0(v)}"><i ${single&&!on?'style="opacity:.45" ':''}data-w="${(v/mx*100).toFixed(1)}" data-p="height"></i><span>${i%every===0?h(l.split(' · ')[0].split(',')[0]):'&nbsp;'}</span></div>`).join('')}</div><p class="note" style="color:#f6ead999">One bar per shift, by the date it opened.</p></div>
  <div class="kpis">${k('Average order',sales.length?net/sales.length:0,'p')}${k('Discounts given',disc)}
  ${own?`${k('Gross profit',St.gp)}${k('Gross margin',St.net?St.gp/St.net*100:0,'pct')}${k('Operating expenses',St.opexInc)}${k('Net income',St.ni,'p0',`style="color:${St.ni<0?'#ff9a8f':'var(--gold)'}"`)}`:`${k('Orders',sales.length,'n')}${k('Voids',voids.length,'n')}`}
  ${k('Cash over / short',short,'sp',short<0?'style="color:#ff9a8f"':'')}${own?'':k('Items to reorder',lowL.length,'n')}</div></section>
+ ${shiftCard(srows,brs,single)}
  ${own?`<div class="dgrid" style="margin-bottom:16px"><div class="card stack-gap"><h2>Accrual basis</h2><p class="note">Profit earned ${h(lbl)}, whether or not cash moved.</p><div class="stmt">
  <span>Net sales</span><span>${numEl(St.net)}</span><span class="i">Cost of sales (recipes at average cost)</span><span>(${numEl(St.cogs)})</span><span class="i">Waste and count shortages</span><span>(${numEl(St.shrink)})</span>${St.over?`<span class="i">Count overages</span><span>${numEl(St.over)}</span>`:''}
  <span class="t">Gross profit</span><span class="t">${numEl(St.gp)}</span><span class="i">Operating expenses incurred</span><span>(${numEl(St.opexInc)})</span><span class="t">Net income</span><span class="t ${St.ni<0?'neg':''}">${numEl(St.ni)}</span></div></div>
@@ -639,8 +664,8 @@ function ownerTop(){let out='';const t=today(),d=+t.slice(8),lb=set().lastBackup
  else if(lb&&(Date.now()-dayStart(lb))/864e5>17)out+=`<div class="banner bad"><span><b>Backup overdue.</b> Last backup ${h(dLabel(lb))}.</span><button class="dark" data-act="go" data-v="settings">Back up now</button></div>`;
  const ap=Object.entries(S.approvals).filter(([,a])=>a.status==='pending').sort((x,y)=>x[1].at-y[1].at);
  if(ap.length)out+=`<div class="card stack-gap" style="margin-bottom:16px;border-color:var(--car)"><h2>Waiting for your approval · ${ap.length}</h2>${ap.map(([id,a])=>`<div class="cline"><div><b>${h(a.title)}</b><small>${h(pname(a.by))} · ${h(bname(a.branch))} · ${h(dt(a.at))}${a.reason?' · '+h(a.reason):''}</small>${a.detail?`<small>${h(a.detail)}</small>`:''}</div><div class="acts"><button class="pri" data-act="apOk" data-id="${h(id)}">Approve</button><button class="ghost" data-act="apNo" data-id="${h(id)}">Reject</button></div></div>`).join('')}</div>`;
- const y=addDays(t,-1);const rows=myBranches().map(b=>{const ss=Object.values(S.sales).filter(s=>s.branch===b&&s.day===y);const ok=ss.filter(s=>s.status!=='void'),vd=ss.filter(s=>s.status==='void');
-  const sh=Object.values(S.shifts).filter(s=>s.branch===b&&s.status==='closed'&&dayOf(s.closeAt)===y).reduce((x,s)=>x+(s.variance||0),0);
+ const y=addDays(t,-1);const rows=myBranches().map(b=>{const ss=Object.values(S.sales).filter(s=>s.branch===b&&sday(s)===y);const ok=ss.filter(s=>s.status!=='void'),vd=ss.filter(s=>s.status==='void');
+  const sh=Object.values(S.shifts).filter(s=>s.branch===b&&s.status==='closed'&&dayOf(s.openAt)===y).reduce((x,s)=>x+(s.variance||0),0);
   const w=engine(b).vals.filter(v=>v.kind==='waste'&&dayOf(v.at)===y).reduce((x,v)=>x-v.val,0);
   const lo=itemsSorted().filter(([id])=>bal(b,id)<=levels(b,id).ro).length;
   return `<tr><td><b>${h(bname(b))}</b></td><td class="n">${P(ok.reduce((x,s)=>x+s.total,0))}</td><td class="n">${ok.length}</td><td class="n ${sh<0?'neg':''}">${sh>0?'+':''}${P(sh)}</td><td class="n">${vd.length} · ${P(vd.reduce((x,s)=>x+s.total,0))}</td><td class="n">${P(ok.reduce((x,s)=>x+(+s.disc||0),0))}</td><td class="n">${P(w)}</td><td class="n">${lo}</td></tr>`}).join('');
