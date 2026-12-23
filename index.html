@@ -339,7 +339,7 @@ async function names(){if(!S.user)return;const ids=[...new Set([...Object.keys(S
 const busy=()=>{const a=document.activeElement;return a&&$('#main').contains(a)&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)};
 function paint(){if(busy()||S.formDirty||(S.view==='settings'&&S.settingsDirty)){S.dirty=true;return}render()}
 document.addEventListener('focusout',()=>setTimeout(()=>{if(S.dirty&&!busy()&&!S.formDirty&&!(S.view==='settings'&&S.settingsDirty)){S.dirty=false;render()}},60));
-const KEPT=new Set(['sq','tend','pref','dval','dreason','dkind','dstaff','sg','bsel','psel','sday','emonth','rFrom','rTo','actRange','actP','actT']);
+const KEPT=new Set(['sq','tend','pref','dval','dreason','dkind','dstaff','sg','bsel','psel','sday','emonth','rFrom','rTo','sFrom','sTo','actRange','actP','actT']);
 const markForm=t=>{if(t&&$('#main').contains(t)&&/INPUT|SELECT|TEXTAREA/.test(t.tagName)&&!KEPT.has(t.id)&&!t.dataset.role&&!t.dataset.sb&&t.type!=='file')S.formDirty=true};
 
 /* ---------- animation ---------- */
@@ -563,23 +563,40 @@ const sday=s=>{const x=S.shifts[s.shift];return x?.openAt?dayOf(x.openAt):s.day}
 const shSpan=x=>{if(!x)return 'No shift';const c=x.status==='closed'&&x.closeAt;return dt(x.openAt)+' – '+(c?(dayOf(c)===dayOf(x.openAt)?tm(c):dt(c)):'open now')};
 const shiftsOf=brs=>Object.entries(S.shifts).filter(([,x])=>brs.includes(x.branch)&&x.openAt).sort((x,y)=>x[1].openAt-y[1].openAt);
 const byShift=()=>S.range==='shift'||S.range==='pshift';
-/* what the chosen period covers: whole shifts for sales, dates (or the shift's own hours) for everything else */
-function scope(a,z,brs){
- if(!byShift()){const inR=d=>d>=a&&d<=z;return {sale:s=>brs.includes(s.branch)&&inR(sday(s)),at:(b,ms,day)=>inR(day||dayOf(ms)),shift:x=>inR(dayOf(x.openAt)),
-  saleBefore:s=>sday(s)<a,before:(b,ms,day)=>(day||dayOf(ms))<a,upTo:(b,ms,day)=>(day||dayOf(ms))<=z}}
- const W={};for(const b of brs){const l=shiftsOf([b]),x=l[l.length-(S.range==='shift'?1:2)];if(x)W[b]={id:x[0],a:x[1].openAt,z:x[1].status==='closed'?x[1].closeAt:Infinity,x:x[1]}}
- return {W,sale:s=>brs.includes(s.branch)&&!!W[s.branch]&&s.shift===W[s.branch].id,at:(b,ms)=>!!W[b]&&ms>=W[b].a&&ms<=W[b].z,shift:x=>W[x.branch]?.x===x,
-  saleBefore:s=>!!W[s.branch]&&s.shift!==W[s.branch].id&&s.at<W[s.branch].a,before:(b,ms)=>!!W[b]&&ms<W[b].a,upTo:(b,ms)=>!!W[b]&&ms<=W[b].z}}
+/* the shift anything belongs to: its own if recorded, else the last one opened before it happened */
+let XC={ver:-1};
+function xAt(b,ms,id){const o=id&&S.shifts[id];if(o?.openAt)return [id,o];if(XC.ver!==S.ver)XC={ver:S.ver};const l=XC[b]||(XC[b]=shiftsOf([b]));for(let i=l.length-1;i>=0;i--)if(l[i][1].openAt<=ms)return l[i];return null}
+function s2s(all){const at=id=>all.findIndex(x=>x[0]===id);let i=at(S.sFrom),j=at(S.sTo);if(j<0)j=all.length-1;if(i<0)i=Math.max(0,j-4);return i>j?[j,i]:[i,j]}
+/* the shifts a period covers; every sale, expense, waste and count follows its shift */
+function scope(a,z,brs,one){
+ const all=shiftsOf(brs),days=!one&&!byShift()&&S.range!=='s2s',inD=d=>d>=a&&d<=z;let pick;
+ if(one)pick=all.filter(x=>x[0]===one);
+ else if(byShift())pick=brs.map(b=>{const l=all.filter(x=>x[1].branch===b);return l[l.length-(S.range==='shift'?1:2)]}).filter(Boolean).sort((x,y)=>x[1].openAt-y[1].openAt);
+ else if(S.range==='s2s'){const [i,j]=s2s(all);pick=all.slice(i,j+1)}
+ else pick=all.filter(x=>inD(dayOf(x[1].openAt)));
+ const ids=new Set(pick.map(x=>x[0])),lim={};for(const [,x] of pick)lim[x.branch]=Math.min(lim[x.branch]??Infinity,x.openAt);
+ const start=pick.length?pick[0][1].openAt:days?dayStart(a):Infinity,cutAt=b=>lim[b]??start;
+ const at=(b,ms,id)=>{if(!brs.includes(b))return false;const x=xAt(b,ms,id);return x?ids.has(x[0]):days&&inD(dayOf(ms))};
+ const before=(b,ms,id)=>{if(!brs.includes(b)||at(b,ms,id))return false;const x=xAt(b,ms,id);return (x?x[1].openAt:ms)<cutAt(b)};
+ return {pick,ids,at,before,upTo:(b,ms,id)=>at(b,ms,id)||before(b,ms,id),sale:s=>at(s.branch,s.at,s.shift),saleBefore:s=>before(s.branch,s.at,s.shift)}}
+const expShift=e=>e.pay==='drawer'?e.shift:null;
 /* one row per shift, oldest first, with the running total */
-function shiftRows(brs,sc){let l=shiftsOf(brs);
- if(sc.W){const end=Math.max(0,...Object.values(sc.W).map(w=>w.a));l=l.filter(([,x])=>x.openAt<=end).slice(-8)}else l=l.filter(([,x])=>sc.shift(x));
- const m=new Map(l.map(([id,x])=>[id,{id,x,n:0,cash:0,other:0,t:0,on:!!sc.W&&sc.shift(x)}]));
- for(const s of Object.values(S.sales)){if(s.status==='void'||!brs.includes(s.branch))continue;let r=m.get(s.shift);
-  if(!r){if(sc.W||S.shifts[s.shift]||!sc.sale(s))continue;r={id:s.shift,x:null,n:0,cash:0,other:0,t:0};m.set(s.shift,r)}
-  r.n++;r.t+=s.total;if(s.pay==='Cash')r.cash+=s.total;else r.other+=s.total}
- let run=0;return [...m.values()].map(r=>({...r,run:run=r2(run+r.t)}))}
-function shiftCard(rows,brs,single){return `<div class="card stack-gap" style="margin-bottom:16px"><h2>Sales by shift</h2><p class="note">Each shift counts from opening to closing, even past midnight. ${single?'Recent shifts, newest first.':'Newest first.'} The cumulative total adds up from the oldest shift listed.</p>
- ${rows.length?`<div class="tw"><table class="stack"><thead><tr><th>Shift</th>${brs.length>1?'<th>Branch</th>':''}<th>Opened by</th><th class="n">Orders</th><th class="n">Cash</th><th class="n">GCash / card</th><th class="n">Shift sales</th><th class="n">Cumulative</th></tr></thead><tbody>${rows.slice().reverse().map(r=>`<tr><td><b>${h(shSpan(r.x))}</b></td>${brs.length>1?`<td>${h(r.x?bname(r.x.branch):'—')}</td>`:''}<td>${h(r.x?pname(r.x.openBy):'—')}</td><td class="n">${r.n}</td><td class="n">${P(r.cash)}</td><td class="n">${P(r.other)}</td><td class="n"><b>${P(r.t)}</b></td><td class="n">${P(r.run)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="mute">No shifts in this period.</p>'}</div>`}
+function shiftRows(brs,sc){let l=sc.pick;
+ if(byShift()){const end=Math.max(0,...l.map(([,x])=>x.openAt));l=shiftsOf(brs).filter(([,x])=>x.openAt<=end).slice(-8)}
+ const mk=(id,x)=>({id,x,n:0,cash:0,other:0,t:0,disc:0,cost:0,adj:0,ex:0,on:sc.ids.has(id)}),m=new Map(l.map(([id,x])=>[id,mk(id,x)]));
+ const own=isOwnerView();
+ for(const [id,s] of Object.entries(S.sales)){if(!brs.includes(s.branch))continue;const x=xAt(s.branch,s.at,s.shift);let r=m.get(x?x[0]:'');
+  if(!r){if(x||!sc.sale(s))continue;r=mk('',null);m.set('',r)}
+  if(s.status==='void'){if(own&&s.keepStock)r.adj-=saleCost(s,id);continue}
+  r.n++;r.t+=s.total;r.disc+=+s.disc||0;if(s.pay==='Cash')r.cash+=s.total;else r.other+=s.total;if(own)r.cost+=saleCost(s,id)}
+ if(own){for(const b of brs)for(const v of engine(b).vals){const r=m.get(xAt(b,v.at)?.[0]);if(r)r.adj+=v.val}
+  for(const e of Object.values(S.expenses))if(brs.includes(e.branch)&&e.kind!=='purchase'){const r=m.get(xAt(e.branch,e.at,expShift(e))?.[0]);if(r)r.ex+=+e.total||+e.amount||0}}
+ let run=0;return [...m.values()].map(r=>({...r,gp:r2(r.t-r.cost+r.adj),ni:r2(r.t-r.cost+r.adj-r.ex),run:run=r2(run+r.t)}))}
+function shiftCard(rows,brs,single){const own=isOwnerView(),mb=brs.length>1;return `<div class="card stack-gap" style="margin-bottom:16px"><h2>Shift by shift</h2><p class="note">Each shift counts from opening to closing, even past midnight. ${single?'Recent shifts, newest first.':'Newest first.'} The cumulative total adds up from the oldest shift listed.</p>
+ ${rows.length?`<div class="tw"><table class="stack"><thead><tr><th>Shift</th>${mb?'<th>Branch</th>':''}<th>Opened by</th><th class="n">Orders</th><th class="n">Cash</th><th class="n">GCash / card</th><th class="n">Shift sales</th><th class="n">Cumulative</th><th class="n">Discounts</th><th class="n">Over / short</th>${own?'<th class="n">Gross profit</th><th class="n">Expenses</th><th class="n">Net income</th>':''}<th></th></tr></thead><tbody>${rows.slice().reverse().map(r=>{const v=r.x?.status==='closed'?+r.x.variance||0:null;return `<tr><td><b>${h(shSpan(r.x))}</b></td>${mb?`<td>${h(r.x?bname(r.x.branch):'—')}</td>`:''}<td>${h(r.x?pname(r.x.openBy):'—')}</td><td class="n">${r.n}</td><td class="n">${P(r.cash)}</td><td class="n">${P(r.other)}</td><td class="n"><b>${P(r.t)}</b></td><td class="n">${P(r.run)}</td><td class="n">${P(r.disc)}</td><td class="n ${v<0?'neg':''}">${v==null?'—':(v>0?'+':'')+P(v)}</td>${own?`<td class="n">${P(r.gp)}</td><td class="n">${P(r.ex)}</td><td class="n ${r.ni<0?'neg':''}">${P(r.ni)}</td>`:''}<td>${r.x?`<button class="ghost" data-act="viewShift" data-id="${h(r.id)}">View</button>`:''}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="mute">No shifts in this period.</p>'}</div>`}
+function s2sPick(brs){const all=shiftsOf(brs);if(!all.length)return '<p class="mute">No shifts yet.</p>';const [i,j]=s2s(all);
+ const o=k=>all.map(([id,x],n)=>`<option value="${h(id)}"${n===k?' selected':''}>${h(shSpan(x))}${brs.length>1?' · '+h(bname(x.branch)):''}</option>`).reverse().join('');
+ return `<label style="flex:1 1 300px">From shift<select id="sFrom">${o(i)}</select></label><label style="flex:1 1 300px">To shift<select id="sTo">${o(j)}</select></label>`}
 
 /* ---------- Dashboard ---------- */
 function rangeDays(){const t=today();switch(S.range){case 'yday':{const y=addDays(t,-1);return [y,y]}case '7d':return [addDays(t,-6),t];case '30d':return [addDays(t,-29),t];case 'month':return [t.slice(0,8)+'01',t];case 'custom':{let a=S.from||t,z=S.to||t;if(a>z)[a,z]=[z,a];return [a,z]}default:return [t,t]}}
@@ -604,14 +621,14 @@ function statements(a,z,brs){const sc=scope(a,z,brs);const sales=Object.values(S
  let shrink=0,over=0;for(const [id,s] of Object.entries(S.sales))if(s.status==='void'&&s.keepStock&&sc.sale(s))shrink+=saleCost(s,id);
  for(const b of brs)for(const v of engine(b).vals)if(sc.at(b,v.at)){if(v.val<0)shrink+=-v.val;else over+=v.val}
  const ex=Object.values(S.expenses).filter(e=>brs.includes(e.branch));const amt=e=>+e.total||+e.amount||0;
- const opexInc=r2(ex.filter(e=>e.kind!=='purchase'&&sc.at(e.branch,e.at,eday(e))).reduce((x,e)=>x+amt(e),0));
- const paidIn=(e,f)=>e.pay==='credit'?!!e.paid&&f(e.branch,e.paidAt):f(e.branch,e.at,eday(e));
+ const opexInc=r2(ex.filter(e=>e.kind!=='purchase'&&sc.at(e.branch,e.at,expShift(e))).reduce((x,e)=>x+amt(e),0));
+ const paidIn=(e,f)=>e.pay==='credit'?!!e.paid&&f(e.branch,e.paidAt,e.paidVia==='drawer'?e.paidShift:null):f(e.branch,e.at,expShift(e));
  const purPaid=r2(ex.filter(e=>e.kind==='purchase'&&paidIn(e,sc.at)).reduce((x,e)=>x+amt(e),0));
  const opexPaid=r2(ex.filter(e=>e.kind!=='purchase'&&paidIn(e,sc.at)).reduce((x,e)=>x+amt(e),0));
  const byPay={Cash:0,GCash:0,Card:0};for(const s of sales)byPay[s.pay]=(byPay[s.pay]||0)+s.total;
  const allSales=Object.values(S.sales).filter(s=>s.status!=='void'&&brs.includes(s.branch));
  let c0=0;for(const s of allSales)if(sc.saleBefore(s))c0+=s.total;for(const e of ex)if(paidIn(e,sc.before))c0-=amt(e);
- const payables=r2(ex.filter(e=>e.pay==='credit'&&sc.upTo(e.branch,e.at,eday(e))&&!(e.paid&&sc.upTo(e.branch,e.paidAt))).reduce((x,e)=>x+amt(e),0));
+ const payables=r2(ex.filter(e=>e.pay==='credit'&&sc.upTo(e.branch,e.at,expShift(e))&&!(e.paid&&sc.upTo(e.branch,e.paidAt))).reduce((x,e)=>x+amt(e),0));
  const gp=r2(net-cogs-shrink+over);
  return {net,cogs,shrink:r2(shrink),over:r2(over),gp,opexInc,ni:r2(gp-opexInc),byPay,cashIn:net,purPaid,opexPaid,flow:r2(net-purPaid-opexPaid),open:r2(c0),close:r2(c0+net-purPaid-opexPaid),payables}}
 V.dash=()=>{const [a,z]=rangeDays(),own=isOwnerView(),brs=S.branch==='all'?myBranches():[S.branch];
@@ -624,26 +641,26 @@ V.dash=()=>{const [a,z]=rangeDays(),own=isOwnerView(),brs=S.branch==='all'?myBra
  const mx=Math.max(1,...series.map(x=>x[1])),every=Math.ceil(series.length/4);
  const top={},stn={bar:0,kitchen:0},pay={};
  for(const s of sales){pay[s.pay]=(pay[s.pay]||0)+s.total;for(const l of s.lines){const amt=saleEach(l)*l.qty;top[l.name]=top[l.name]||{q:0,a:0};top[l.name].q+=l.qty;top[l.name].a+=amt;stn[l.st]=(stn[l.st]||0)+amt}}
- const nd=Math.max(1,Math.round((dayStart(z<today()?z:today())-dayStart(a))/864e5)+1),hrs=Array.from({length:24},()=>[0,0]);for(const s of sales){const hh=new Date(s.at).getHours();hrs[hh][0]++;hrs[hh][1]+=s.total}
+ const nd=Math.max(1,sc.pick.length),hrs=Array.from({length:24},()=>[0,0]);for(const s of sales){const hh=new Date(s.at).getHours();hrs[hh][0]++;hrs[hh][1]+=s.total}
  const used=hrs.map((x,i)=>x[0]?i:-1).filter(i=>i>=0),hl=i=>{const f=x=>x===0?'12 AM':x<12?x+' AM':x===12?'12 PM':(x-12)+' PM';return f(i)+'–'+f((i+1)%24)};
- const busy=used.length?(()=>{const lo=nd===1?new Date(Math.min(...sales.map(s=>s.at))).getHours():used[0],seq=hrs.map((_,i)=>(lo+i)%24);while(!hrs[seq[seq.length-1]][0])seq.pop();const mo=Math.max(...hrs.map(x=>x[0])),pk=hrs.findIndex(x=>x[0]===mo),avg=v=>nd>1?(v>0&&v/nd<.1?'<0.1':N(v/nd,1)):v;
+ const busy=used.length?(()=>{const lo=nd===1?new Date(Math.min(...sales.map(s=>s.at))).getHours():(()=>{let best=-1,st=used[0];used.forEach((u,i)=>{const pv=used[(i+used.length-1)%used.length],gap=(u-pv+24)%24||24;if(gap>best){best=gap;st=u}});return st})(),seq=hrs.map((_,i)=>(lo+i)%24);while(!hrs[seq[seq.length-1]][0])seq.pop();const mo=Math.max(...hrs.map(x=>x[0])),pk=hrs.findIndex(x=>x[0]===mo),avg=v=>nd>1?(v>0&&v/nd<.1?'<0.1':N(v/nd,1)):v;
   const wk={};if(nd>=7)for(const s of sales){const w=new Date(dayStart(sday(s))).getDay();wk[w]=wk[w]||[0,0];wk[w][0]++;wk[w][1]+=s.total}
   const wn=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],wmax=Math.max(1,...Object.values(wk).map(x=>x[0]));
-  return `<p>Busiest hour: <b>${hl(pk)}</b>, ${nd>1?`about ${avg(mo)} orders a day`:`${mo} order${mo>1?'s':''}`}.</p>
-  <div class="hb">${seq.map(i=>[hrs[i],i]).map(([x,i])=>`<div${i===pk?' class="pk"':''}><span>${hl(i)}</span><b>${nd>1?avg(x[0])+' /day':x[0]}${x[0]?` <span class="note">${P0(x[1]/nd)}</span>`:''}</b><s><i data-w="${Math.max(x[0]/mo*100,x[0]?2:0).toFixed(1)}"></i></s></div>`).join('')}</div>
-  ${nd>=7?`<h3>By day of the week</h3><div class="hb">${[1,2,3,4,5,6,0].map(w=>{const x=wk[w]||[0,0];return `<div><span>${wn[w]}</span><b>${x[0]} order${x[0]===1?'':'s'} <span class="note">${P0(x[1])}</span></b><s><i data-w="${Math.max(x[0]/wmax*100,x[0]?2:0).toFixed(1)}"></i></s></div>`}).join('')}</div>`:''}
-  <p class="note">${nd>1?`Averaged over ${nd} days. `:''}Orders per hour help plan staffing and prep before the rush.</p>`})():'<p class="mute">No sales in this period.</p>';
+  return `<p>Busiest hour: <b>${hl(pk)}</b>, ${nd>1?`about ${avg(mo)} orders a shift`:`${mo} order${mo>1?'s':''}`}.</p>
+  <div class="hb">${seq.map(i=>[hrs[i],i]).map(([x,i])=>`<div${i===pk?' class="pk"':''}><span>${hl(i)}</span><b>${nd>1?avg(x[0])+' /shift':x[0]}${x[0]?` <span class="note">${P0(x[1]/nd)}</span>`:''}</b><s><i data-w="${Math.max(x[0]/mo*100,x[0]?2:0).toFixed(1)}"></i></s></div>`).join('')}</div>
+  ${nd>=7?`<h3>By day of the week the shift opened</h3><div class="hb">${[1,2,3,4,5,6,0].map(w=>{const x=wk[w]||[0,0];return `<div><span>${wn[w]}</span><b>${x[0]} order${x[0]===1?'':'s'} <span class="note">${P0(x[1])}</span></b><s><i data-w="${Math.max(x[0]/wmax*100,x[0]?2:0).toFixed(1)}"></i></s></div>`}).join('')}</div>`:''}
+  <p class="note">${nd>1?`Averaged over ${nd} shifts. `:''}Orders per hour help plan staffing and prep before the rush.</p>`})():'<p class="mute">No sales in this period.</p>';
  const topL=Object.entries(top).sort((x,y)=>y[1].a-x[1].a).slice(0,8);
  const hb=(rows,cls='')=>{const m=Math.max(1,...rows.map(r=>r[1]));return `<div class="hb ${cls}">${rows.map(([l,v,sub])=>`<div><span>${h(l)}${sub?` <span class="note">${h(sub)}</span>`:''}</span><b>${numEl(v,'p0')}</b><s><i data-w="${Math.max(v/m*100,1).toFixed(1)}"></i></s></div>`).join('')}</div>`};
- const shifts=Object.values(S.shifts).filter(s=>s.status==='closed'&&brs.includes(s.branch)&&sc.shift(s));
+ const shifts=sc.pick.map(x=>x[1]).filter(s=>s.status==='closed'&&brs.includes(s.branch));
  const short=r2(shifts.reduce((x,s)=>x+(s.variance||0),0));
  const lowL=[];for(const b of brs){for(const [id,i] of itemsSorted()){const bb=bal(b,id);if(bb<=levels(b,id).ro)lowL.push([i.name+(brs.length>1?' · '+bname(b):''),bb,i.unit])}}
- const lbl={shift:'in the latest shift',pshift:'in the previous shift',today:'today',yday:'yesterday','7d':'in the last 7 days','30d':'in the last 30 days',month:'this month',custom:a===z?'on '+dLabel(a):`from ${dLabel(a)} to ${dLabel(z)}`}[S.range];
+ const lbl={s2s:nd===1?'in this shift':`in ${nd} shifts`,shift:'in the latest shift',pshift:'in the previous shift',today:'today',yday:'yesterday','7d':'in the last 7 days','30d':'in the last 30 days',month:'this month',custom:a===z?'on '+dLabel(a):`from ${dLabel(a)} to ${dLabel(z)}`}[S.range];
  const k=(l,v,f='p0',st='')=>`<div class="kpi"><small>${l}</small><b ${st}>${numEl(v,f)}</b></div>`;
- return `${own?ownerTop()+alertsHtml(brs,false):''}<div class="head"><div class="seg" style="max-width:820px">${[['shift','Latest shift'],['pshift','Previous shift'],['today','Today'],['yday','Yesterday'],['7d','7 days'],['30d','30 days'],['month','This month'],['custom','Custom']].map(([kk,l])=>`<button data-act="range" data-r="${kk}" aria-pressed="${S.range===kk}">${l}</button>`).join('')}</div>
- ${S.range==='custom'?`<div class="row nf" style="flex:0 1 380px"><label>From<input type="date" id="rFrom" value="${h(a)}" max="${today()}"></label><label>To<input type="date" id="rTo" value="${h(z)}" max="${today()}"></label></div>`:''}</div>
+ return `${own?ownerTop()+alertsHtml(brs,false):''}<div class="head"><div class="seg" style="max-width:900px">${[['shift','Latest shift'],['pshift','Previous shift'],['s2s','Shift to shift'],['today','Today'],['yday','Yesterday'],['7d','7 days'],['30d','30 days'],['month','This month'],['custom','Dates']].map(([kk,l])=>`<button data-act="range" data-r="${kk}" aria-pressed="${S.range===kk}">${l}</button>`).join('')}</div>
+ ${S.range==='s2s'?`<div class="row nf" style="flex:1 1 440px;max-width:760px">${s2sPick(brs)}</div>`:''}${S.range==='custom'?`<div class="row nf" style="flex:0 1 380px"><label>From<input type="date" id="rFrom" value="${h(a)}" max="${today()}"></label><label>To<input type="date" id="rTo" value="${h(z)}" max="${today()}"></label></div>`:''}</div>
  ${!S.isOwner&&S.salesSince&&dayStart(a)<S.salesSince?`<div class="banner"><span>Only sales from ${h(dLabel(dayOf(S.salesSince)))} onward are loaded on this device.</span></div>`:''}
- <section class="hero"><div><h1><span class="gold">${numEl(net,'p0')}</span> in sales ${h(lbl)}</h1><p>${h(S.branch==='all'?'All branches':bname(S.branch))} · ${sales.length} orders${voids.length?` · ${voids.length} voided`:''}${single?Object.values(sc.W).map(w=>`<br>${brs.length>1?h(bname(w.x.branch))+': ':''}${h(shSpan(w.x))}`).join(''):''}</p>
+ <section class="hero"><div><h1><span class="gold">${numEl(net,'p0')}</span> in sales ${h(lbl)}</h1><p>${h(S.branch==='all'?'All branches':bname(S.branch))} · ${sales.length} orders${voids.length?` · ${voids.length} voided`:''}${single||sc.pick.length===1?sc.pick.map(([,x])=>`<br>${brs.length>1?h(bname(x.branch))+': ':''}${h(shSpan(x))}`).join(''):`<br>${sc.pick.length} shifts${sc.pick.length?': '+h(dt(sc.pick[0][1].openAt))+' to '+h(shSpan(sc.pick[sc.pick.length-1][1]).split(' – ')[1]):''}`}</p>
  <div class="cols" aria-label="Sales by shift">${series.map(([l,v,on],i)=>`<div title="${h(l)}: ${P0(v)}"><i ${single&&!on?'style="opacity:.45" ':''}data-w="${(v/mx*100).toFixed(1)}" data-p="height"></i><span>${i%every===0?h(l.split(' · ')[0].split(',')[0]):'&nbsp;'}</span></div>`).join('')}</div><p class="note" style="color:#f6ead999">One bar per shift, by the date it opened.</p></div>
  <div class="kpis">${k('Average order',sales.length?net/sales.length:0,'p')}${k('Discounts given',disc)}
  ${own?`${k('Gross profit',St.gp)}${k('Gross margin',St.net?St.gp/St.net*100:0,'pct')}${k('Operating expenses',St.opexInc)}${k('Net income',St.ni,'p0',`style="color:${St.ni<0?'#ff9a8f':'var(--gold)'}"`)}`:`${k('Orders',sales.length,'n')}${k('Voids',voids.length,'n')}`}
@@ -664,16 +681,15 @@ function ownerTop(){let out='';const t=today(),d=+t.slice(8),lb=set().lastBackup
  else if(lb&&(Date.now()-dayStart(lb))/864e5>17)out+=`<div class="banner bad"><span><b>Backup overdue.</b> Last backup ${h(dLabel(lb))}.</span><button class="dark" data-act="go" data-v="settings">Back up now</button></div>`;
  const ap=Object.entries(S.approvals).filter(([,a])=>a.status==='pending').sort((x,y)=>x[1].at-y[1].at);
  if(ap.length)out+=`<div class="card stack-gap" style="margin-bottom:16px;border-color:var(--car)"><h2>Waiting for your approval · ${ap.length}</h2>${ap.map(([id,a])=>`<div class="cline"><div><b>${h(a.title)}</b><small>${h(pname(a.by))} · ${h(bname(a.branch))} · ${h(dt(a.at))}${a.reason?' · '+h(a.reason):''}</small>${a.detail?`<small>${h(a.detail)}</small>`:''}</div><div class="acts"><button class="pri" data-act="apOk" data-id="${h(id)}">Approve</button><button class="ghost" data-act="apNo" data-id="${h(id)}">Reject</button></div></div>`).join('')}</div>`;
- const y=addDays(t,-1);const rows=myBranches().map(b=>{const ss=Object.values(S.sales).filter(s=>s.branch===b&&sday(s)===y);const ok=ss.filter(s=>s.status!=='void'),vd=ss.filter(s=>s.status==='void');
-  const sh=Object.values(S.shifts).filter(s=>s.branch===b&&s.status==='closed'&&dayOf(s.openAt)===y).reduce((x,s)=>x+(s.variance||0),0);
-  const w=engine(b).vals.filter(v=>v.kind==='waste'&&dayOf(v.at)===y).reduce((x,v)=>x-v.val,0);
+ const rows=myBranches().map(b=>{const last=shiftsOf([b]).filter(([,x])=>x.status==='closed').pop();if(!last)return '';const [sid,x]=last,ss=Object.values(S.sales).filter(s=>s.branch===b&&xAt(b,s.at,s.shift)?.[0]===sid);const ok=ss.filter(s=>s.status!=='void'),vd=ss.filter(s=>s.status==='void'),sh=+x.variance||0;
+  const w=engine(b).vals.filter(v=>v.kind==='waste'&&xAt(b,v.at)?.[0]===sid).reduce((x,v)=>x-v.val,0);
   const lo=itemsSorted().filter(([id])=>bal(b,id)<=levels(b,id).ro).length;
-  return `<tr><td><b>${h(bname(b))}</b></td><td class="n">${P(ok.reduce((x,s)=>x+s.total,0))}</td><td class="n">${ok.length}</td><td class="n ${sh<0?'neg':''}">${sh>0?'+':''}${P(sh)}</td><td class="n">${vd.length} · ${P(vd.reduce((x,s)=>x+s.total,0))}</td><td class="n">${P(ok.reduce((x,s)=>x+(+s.disc||0),0))}</td><td class="n">${P(w)}</td><td class="n">${lo}</td></tr>`}).join('');
- out+=`<div class="card stack-gap" style="margin-bottom:16px"><h2>Yesterday at a glance · ${h(dLabel(y))}</h2><div class="tw"><table class="stack"><thead><tr><th>Branch</th><th class="n">Sales</th><th class="n">Orders</th><th class="n">Cash over / short</th><th class="n">Voids</th><th class="n">Discounts</th><th class="n">Waste</th><th class="n">Low items</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  return `<tr><td><b>${h(bname(b))}</b></td><td>${h(shSpan(x))}</td><td class="n">${P(ok.reduce((x,s)=>x+s.total,0))}</td><td class="n">${ok.length}</td><td class="n ${sh<0?'neg':''}">${sh>0?'+':''}${P(sh)}</td><td class="n">${vd.length} · ${P(vd.reduce((x,s)=>x+s.total,0))}</td><td class="n">${P(ok.reduce((x,s)=>x+(+s.disc||0),0))}</td><td class="n">${P(w)}</td><td class="n">${lo}</td></tr>`}).join('');
+ if(rows)out+=`<div class="card stack-gap" style="margin-bottom:16px"><h2>Last closed shift at a glance</h2><div class="tw"><table class="stack"><thead><tr><th>Branch</th><th>Shift</th><th class="n">Sales</th><th class="n">Orders</th><th class="n">Cash over / short</th><th class="n">Voids</th><th class="n">Discounts</th><th class="n">Waste</th><th class="n">Low items now</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
  return out}
 
 /* ---------- Activity & employee report ---------- */
-function activity(a,z,brs){const inR=at=>{const d=dayOf(at);return d>=a&&d<=z};const ev=[];const add=(at,by,b,type,text)=>{if(at&&inR(at)&&brs.includes(b))ev.push({at,by,b,type,text})};
+function activity(a,z,brs){const sc=scope(a,z,brs);const ev=[];const add=(at,by,b,type,text)=>{if(at&&sc.at(b,at))ev.push({at,by,b,type,text})};
  for(const s of Object.values(S.sales)){add(s.at,s.by,s.branch,'sale',`Sale #${pad(s.no)} · ${P(s.total)} · ${s.pay}`);if(s.disc)add(s.at,s.by,s.branch,'discount',`Discount ${P(s.disc)} on #${pad(s.no)}: ${s.discType==='staff'?'staff, '+pname(s.discStaff):s.discReason||''}`);
   if(s.voidReq)add(s.voidReq.at,s.voidReq.by,s.branch,'void',`Void requested on #${pad(s.no)} (${P(s.total)}): ${s.voidReq.reason}`);if(s.void)add(s.void.at,s.void.by,s.branch,'void',`Voided #${pad(s.no)} (${P(s.total)}): ${s.void.reason}`);
   if(s.barAt)add(s.barAt,s.barBy,s.branch,'ticket',`Bar ticket #${pad(s.no)} ready`);if(s.kitchenAt)add(s.kitchenAt,s.kitchenBy,s.branch,'ticket',`Kitchen ticket #${pad(s.no)} ready`)}
@@ -688,19 +704,23 @@ V.activity=()=>{const [a,z]=rangeDays(),brs=S.branch==='all'?myBranches():[S.bra
  let ev=activity(a,z,brs);const ppl=[...new Set(ev.map(e=>e.by).filter(Boolean))];
  if(S.actPerson)ev=ev.filter(e=>e.by===S.actPerson);if(S.actType)ev=ev.filter(e=>e.type===S.actType);
  return `<div class="head"><div><h1>Activity</h1><p>Who did what, and when. Nothing is erased: edits and voids keep the original.</p></div></div>
- <div class="row" style="margin-bottom:14px"><label>Period<select id="actRange">${[['today','Today'],['yday','Yesterday'],['7d','7 days'],['30d','30 days'],['month','This month'],['custom','Custom']].map(([k,l])=>`<option value="${k}"${S.range===k?' selected':''}>${l}</option>`).join('')}</select></label>
- ${S.range==='custom'?`<label>From<input type="date" id="rFrom" value="${h(a)}"></label><label>To<input type="date" id="rTo" value="${h(z)}"></label>`:''}
+ <div class="row" style="margin-bottom:14px"><label>Period<select id="actRange">${[['shift','Latest shift'],['pshift','Previous shift'],['s2s','Shift to shift'],['today','Today'],['yday','Yesterday'],['7d','7 days'],['30d','30 days'],['month','This month'],['custom','Dates']].map(([k,l])=>`<option value="${k}"${S.range===k?' selected':''}>${l}</option>`).join('')}</select></label>
+ ${S.range==='s2s'?s2sPick(brs):''}${S.range==='custom'?`<label>From<input type="date" id="rFrom" value="${h(a)}"></label><label>To<input type="date" id="rTo" value="${h(z)}"></label>`:''}
  <label>Person<select id="actP"><option value="">Everyone</option>${ppl.map(p=>`<option value="${h(p)}"${S.actPerson===p?' selected':''}>${h(pname(p))}</option>`).join('')}</select></label><label>Action<select id="actT"><option value="">All actions</option>${ATYPES.map(([k,l])=>`<option value="${k}"${S.actType===k?' selected':''}>${l}</option>`).join('')}</select></label></div>
  ${own?empReport(a,z,brs):''}
  <h2 class="sec">Log · ${ev.length} entries</h2>${ev.length?`<div class="tw"><table class="stack"><thead><tr><th>When</th><th>Who</th><th>Branch</th><th>Action</th><th>Details</th></tr></thead><tbody>${ev.slice(0,400).map(e=>`<tr><td>${h(dt(e.at))}</td><td>${h(pname(e.by))}</td><td>${h(bname(e.b))}</td><td>${h((ATYPES.find(t=>t[0]===e.type)||[0,e.type])[1])}</td><td>${h(e.text)}</td></tr>`).join('')}</tbody></table></div>${ev.length>400?'<p class="note">Showing the latest 400. Narrow the filters to see more.</p>':''}`:`<div class="empty card soft">No activity for these filters.</div>`}`};
-function empReport(a,z,brs){const inR=d=>d>=a&&d<=z;const R={};const g=id=>R[id]||(R[id]={n:0,s:0,vR:0,vA:0,vD:0,disc:0,sd:0,over:0,out:0,waste:0,tk:0,tm:0});
- for(const s of Object.values(S.sales)){if(!brs.includes(s.branch)||!inR(s.day))continue;const p=g(s.by);if(s.status!=='void'){p.n++;p.s+=s.total;p.disc+=+s.disc||0;if(s.discType==='staff'&&s.discStaff)g(s.discStaff).sd+=+s.disc||0}else{p.vR++;p.vA+=s.total;if(s.void?.by)g(s.void.by).vD++}
+function empReport(a,z,brs){const sc=scope(a,z,brs),one=sc.pick.length===1;
+ const all=empTable(sc,brs);if(!all)return '';
+ const per=one?[]:sc.pick.slice(-10).reverse();
+ return `<h2 class="sec">Per-employee report · ${one?h(shSpan(sc.pick[0][1])):`all ${sc.pick.length} shifts`}</h2>${all}${per.map(([id,x])=>`<h3 class="sec">Shift: ${h(shSpan(x))}${brs.length>1?' · '+h(bname(x.branch)):''}</h3>${empTable(scope(a,z,[x.branch],id),[x.branch])||'<p class="mute">Nothing recorded in this shift.</p>'}`).join('')}${!one&&sc.pick.length>10?'<p class="note">Showing the latest 10 shifts one by one. Use Shift to shift to see earlier ones.</p>':''}`}
+function empTable(sc,brs){const R={};const g=id=>R[id]||(R[id]={n:0,s:0,vR:0,vA:0,vD:0,disc:0,sd:0,over:0,out:0,waste:0,tk:0,tm:0});
+ for(const s of Object.values(S.sales)){if(!sc.sale(s))continue;const p=g(s.by);if(s.status!=='void'){p.n++;p.s+=s.total;p.disc+=+s.disc||0;if(s.discType==='staff'&&s.discStaff)g(s.discStaff).sd+=+s.disc||0}else{p.vR++;p.vA+=s.total;if(s.void?.by)g(s.void.by).vD++}
   for(const st of ['bar','kitchen'])if(s[st+'At']&&s[st+'By']){const q=g(s[st+'By']);q.tk++;q.tm+=(s[st+'At']-s.at)/6e4}}
- for(const s of Object.values(S.shifts))if(s.status==='closed'&&brs.includes(s.branch)&&inR(dayOf(s.closeAt)))g(s.closeBy).over+=s.variance||0;
- for(const e of Object.values(S.expenses))if(brs.includes(e.branch)&&inR(eday(e))&&e.pay==='drawer')g(e.by).out+=+e.total||+e.amount||0;
- for(const b of brs)for(const v of engine(b).vals)if(v.kind==='waste'&&inR(dayOf(v.at)))g(v.by).waste+=-v.val;
+ for(const [,s] of sc.pick)if(s.status==='closed')g(s.closeBy).over+=s.variance||0;
+ for(const e of Object.values(S.expenses))if(e.pay==='drawer'&&sc.at(e.branch,e.at,e.shift))g(e.by).out+=+e.total||+e.amount||0;
+ for(const b of brs)for(const v of engine(b).vals)if(v.kind==='waste'&&sc.at(b,v.at))g(v.by).waste+=-v.val;
  const rows=Object.entries(R).filter(([id])=>id&&id!=='undefined');if(!rows.length)return '';
- return `<h2 class="sec">Per-employee report</h2><div class="tw"><table class="stack"><thead><tr><th>Person</th><th class="n">Orders</th><th class="n">Sales</th><th class="n">Voided (rang · did)</th><th class="n">Discounts given</th><th class="n">Staff discount received</th><th class="n">Cash over / short</th><th class="n">Paid from drawer</th><th class="n">Waste logged</th><th class="n">Tickets · avg prep</th></tr></thead><tbody>${rows.map(([id,p])=>`<tr><td><b>${h(pname(id))}</b></td><td class="n">${p.n}</td><td class="n">${P(p.s)}</td><td class="n">${p.vR} (${P(p.vA)}) · ${p.vD}</td><td class="n">${P(p.disc)}</td><td class="n">${P(p.sd)}</td><td class="n ${p.over<0?'neg':''}">${p.over>0?'+':''}${P(p.over)}</td><td class="n">${P(p.out)}</td><td class="n">${P(p.waste)}</td><td class="n">${p.tk}${p.tk?' · '+N(p.tm/p.tk,1)+' min':''}</td></tr>`).join('')}</tbody></table></div>`}
+ return `<div class="tw"><table class="stack"><thead><tr><th>Person</th><th class="n">Orders</th><th class="n">Sales</th><th class="n">Voided (rang · did)</th><th class="n">Discounts given</th><th class="n">Staff discount received</th><th class="n">Cash over / short</th><th class="n">Paid from drawer</th><th class="n">Waste logged</th><th class="n">Tickets · avg prep</th></tr></thead><tbody>${rows.map(([id,p])=>`<tr><td><b>${h(pname(id))}</b></td><td class="n">${p.n}</td><td class="n">${P(p.s)}</td><td class="n">${p.vR} (${P(p.vA)}) · ${p.vD}</td><td class="n">${P(p.disc)}</td><td class="n">${P(p.sd)}</td><td class="n ${p.over<0?'neg':''}">${p.over>0?'+':''}${P(p.over)}</td><td class="n">${P(p.out)}</td><td class="n">${P(p.waste)}</td><td class="n">${p.tk}${p.tk?' · '+N(p.tm/p.tk,1)+' min':''}</td></tr>`).join('')}</tbody></table></div>`}
 
 /* ---------- Team ---------- */
 function invBtn(p){if(!window.KB||!p.inv||(p.role==='coowner'&&!isMain()))return '';const iv=S.invites[p.inv]||{};return `<br><button class="ghost nf" style="margin-top:6px" data-act="sendInv" data-id="${h(p.inv)}">${iv.sentAt?'Resend invite':'Send invite email'}</button>${iv.sentAt?`<br><span class="note">Sent ${h(dt(iv.sentAt))}${iv.sends>1?' · '+iv.sends+' times':''}</span>`:''}`}
@@ -817,6 +837,7 @@ function costTxt(i){const E=S.E,s=E.recs[i];const {rec}=recToMap(s.rows);const c
 const A={};
 A.go=el=>{const v=el.dataset.v;if(v!==S.view){S.view=v;S.short=null;render();beanGo();window.scrollTo(0,0)}};
 A.cat=el=>{S.cat=el.dataset.c;render()};
+A.viewShift=el=>{S.range='s2s';S.sFrom=S.sTo=el.dataset.id;render();window.scrollTo({top:0,behavior:'smooth'})};
 A.range=el=>{S.range=el.dataset.r;if(S.range==='custom'&&!S.from){S.from=today();S.to=today()}render()};
 A.close=()=>closeDlg();
 A.priceSeen=()=>W(()=>S.db.doc('settings/main').update({priceSeenAt:Date.now()}),'Marked as seen');
@@ -1087,6 +1108,7 @@ document.addEventListener('change',e=>{const t=e.target;markForm(t);
  else if(t.id==='sg'){S.stockG=t.value;render()}
  else if(t.id==='dkind'){S.dkind=t.value;render()}
  else if(t.id==='dstaff'){S.dstaff=t.value;render()}
+ else if(t.id==='sFrom'||t.id==='sTo'){const all=shiftsOf(S.branch==='all'?myBranches():[S.branch]),[i,j]=s2s(all);S.sFrom=all[i]?.[0];S.sTo=all[j]?.[0];S[t.id]=t.value;render()}
  else if(t.id==='rFrom'){S.from=t.value;if(!S.to)S.to=today();render()}else if(t.id==='rTo'){S.to=t.value;if(!S.from)S.from=t.value;render()}
  else if(t.id==='actRange'){S.range=t.value;render()}else if(t.id==='actP'){S.actPerson=t.value;render()}else if(t.id==='actT'){S.actType=t.value;render()}
  else if(t.id==='sday'){S.salesDay=t.value;render()}
