@@ -377,7 +377,7 @@ function render(){
 function hdr(){const bl=myBranches(),r=role();
  const bsel=`<select id="bsel" aria-label="Branch">${['dash','activity'].includes(S.view)&&isMgr()&&bl.length>1?`<option value="all"${S.branch==='all'?' selected':''}>All branches</option>`:''}${bl.map(b=>`<option value="${h(b)}"${b===S.branch?' selected':''}>${h(bname(b))}</option>`).join('')}</select>`;
  const pv=S.isOwner?`<select id="psel" aria-label="View as role">${Object.entries(ROLES).map(([k,v])=>`<option value="${k}"${k===(S.preview||'owner')?' selected':''}>${k==='owner'?'Owner view':'Preview as '+v}</option>`).join('')}</select>`:`<span class="chip">${h(pname(S.myId))} · ${ROLES[r]||''}</span>`;
- $('#hctl').innerHTML=(bl.length?bsel:'')+pv+(window.KB?'<button class="thm" data-kb="out" aria-label="Sign out">Sign out</button>':'')}
+ $('#hctl').innerHTML=(bl.length?bsel:'')+pv+(can('sales')?'<button id="prnB" class="thm" data-act="printer"><i style="width:9px;height:9px;border-radius:50%"></i>Printer</button>':'')+(window.KB?'<button class="thm" data-kb="out" aria-label="Sign out">Sign out</button>':'');prBtn()}
 
 function noAccess(){const req=S.requests[S.myId];
  return `<div class="card setup stack-gap"><h2>You’re not on the team yet</h2><p>The owner adds each employee by email with a role and branch. If you were added, make sure you’re signed in with that same email. Otherwise, ask for access.</p>
@@ -395,6 +395,7 @@ V.pos=()=>{const b=bid(),sh=openShift(b);
   return `<button class="mcard ${m.station==='kitchen'?'kitchen':''} ${short?'short':''}" data-act="pick" data-id="${h(id)}"><b>${h(m.name)}</b><span>${pr.length?P0(Math.min(...pr))+(pr.length>1?'+':''):''}</span><i>${m.station==='kitchen'?'Kitchen':'Coffee bar'}${short?' · low stock':''}</i></button>`}).join('');
  const t=totals();
  if(S.cart.length)$('#cartbar').innerHTML=`<button class="pri" data-act="toCart">View order · ${S.cart.reduce((a,l)=>a+l.qty,0)} item(s) · ${P(t.total)}</button>`;
+ else if(S.last&&S.last.doc.branch===b)$('#cartbar').innerHTML=`<button class="dark" data-act="prLast">${S.last.bad?'Not printed. ':''}Print receipt · order #${pad(S.last.doc.no)}</button>`;
  return `${sh?(sh[1].status==='recount'?`<div class="banner"><span><b>The closing count needs a second count.</b> You can keep selling.</span></div>`:''):`<div class="banner"><span><b>The cash drawer isn’t open.</b> Open the shift with the starting cash before selling.</span>${can('shift')?`<button class="dark" data-act="go" data-v="shift">Open shift</button>`:''}</div>`}
  <div class="pos"><section><div class="cats">${['All',...L('cats').filter(c=>Object.values(S.menu).some(m=>m.active!==false&&m.cat===c))].map(c=>`<button data-act="cat" data-c="${h(c)}" aria-pressed="${S.cat===c}">${h(c)}</button>`).join('')}</div>
  ${list.length?`<div class="menu">${cards}</div>`:`<div class="empty card">No menu items here yet.${isMgr()?' Add them in Menu & recipes.':''}</div>`}</section>
@@ -403,7 +404,7 @@ function discAmt(sub){if(S.dmode==='staff'){const r=+set().staffRate||0;return r
 function totals(){const sub=r2(S.cart.reduce((a,l)=>a+saleEach(l)*l.qty,0));const disc=discAmt(sub);return {sub,disc,total:r2(sub-disc)}}
 const totHtml=t=>`<span>Subtotal</span><span>${P(t.sub)}</span>${t.disc?`<span>Discount</span><span>− ${P(t.disc)}</span>`:''}<span>Total</span><span class="big">${P(t.total)}</span>`;
 function cartHtml(t,open){
- if(!S.cart.length)return `<h2>New order</h2><p class="mute">Tap a drink or meal to add it.</p>`;
+ if(!S.cart.length)return `<h2>New order</h2><p class="mute">Tap a drink or meal to add it.</p>${lastHtml()}`;
  const ten=+S.tendered||0,chg=r2(ten-t.total),ppl=people();
  return `<h2>New order</h2>
  <div>${S.cart.map((l,i)=>`<div class="cline"><div><b>${h(l.name)}</b>${l.size?` · ${h(l.size)}`:''}<small>${[...(l.ch||[]).map(c=>c.n),...l.add.map(a=>'+ '+a.name),l.note].filter(Boolean).map(h).join(' · ')}</small><small>${P(saleEach(l))} each</small></div>
@@ -454,11 +455,12 @@ V.sales=()=>{const b=bid(),os=openShift(b),osx=os?.[1],co=role()==='cashier',d=S
  const tbl=l=>`<div class="tw"><table class="stack"><thead><tr><th>#</th><th>Time</th><th>Customer</th><th>Items</th><th>Paid</th><th>Discount</th><th class="n">Total</th><th>By</th><th>Status</th><th></th></tr></thead><tbody>${l.map(([id,s])=>{
   const st=s.status==='void'?`<span class="tag out">Void</span><br><span class="note">${h(s.void?.reason||'')}</span>`:s.voidReq?`<span class="tag low">Void requested</span><br><span class="note">${h(s.voidReq.reason)}</span>`:'<span class="tag ok">Paid</span>';
   let act='';if(s.status!=='void'){if(s.voidReq){if(top(r)||(r==='manager'&&s.total<=lim&&s.voidReq.by!==S.myId))act=`<div class="acts"><button class="dark" data-act="approveVoid" data-id="${h(id)}">Approve void</button><button class="ghost" data-act="rejectVoid" data-id="${h(id)}">Reject</button></div>`}
-   else if(isMgr()||r==='cashier')act=`<button class="ghost danger" data-act="voidDlg" data-id="${h(id)}">${r==='cashier'||(r==='manager'&&s.total>lim)?'Request void':'Void'}</button>`}
+   else if(isMgr()||r==='cashier')act=`<button class="ghost danger" data-act="voidDlg" data-id="${h(id)}">${r==='cashier'||(r==='manager'&&s.total>lim)?'Request void':'Void'}</button>`;
+   act=`<div class="acts"><button class="ghost" data-act="prSale" data-id="${h(id)}">Print receipt</button></div>`+(act?`<div style="margin-top:6px">${act}</div>`:'')}
   return `<tr><td>${pad(s.no)}</td><td>${q||s.day!==d?h(dLabel(s.day))+' ':''}${h(tm(s.at))}</td><td>${s.cust?`<b>${h(s.cust)}</b>`:''}</td><td>${s.lines.map(l=>`${+l.qty||0}× ${h(l.name)}${l.size?' ('+h(l.size)+')':''}`).join(', ')}${s.onote?`<br><span class="note">Order note: ${h(s.onote)}</span>`:''}</td><td>${h(s.pay)}${s.ref?' · '+h(s.ref):''}</td><td>${s.disc?`${P(s.disc)} <span class="note">${h(s.discType==='staff'?'Staff: '+pname(s.discStaff):s.discReason||'')}</span>`:''}</td><td class="n">${P(s.total)}</td><td>${h(pname(s.by))}</td><td>${st}</td><td>${act}</td></tr>`}).join('')}</tbody></table></div>`;
  const ok=list.filter(([,s])=>s.status!=='void');
  return `<div class="head"><div><h1>Sales</h1><p>${h(bname(b))} · ${q?`customer “${h(S.salesQ)}”, ${co?'this shift':'all dates'} · `:co?(os?'current shift · ':'no open shift · '):''}${ok.length} orders · ${P(ok.reduce((a,[,s])=>a+s.total,0))}</p></div><div class="row nf" style="flex:0 1 460px"><label>Find customer<input id="salesQ" type="search" value="${h(S.salesQ||'')}" placeholder="Name, then Enter" autocomplete="off"></label><label${q||co?' hidden':''}>Shift date<input type="date" id="sday" value="${h(d)}" max="${today()}"></label></div></div>
- ${list.length?(q?tbl(list):grp.map(([id,l])=>{const o=l.filter(([,s])=>s.status!=='void');return `<h2 class="sec">Shift: ${h(shSpan(S.shifts[id]))}</h2><p class="mute" style="margin:-4px 0 10px">${o.length} orders · <b>${P(o.reduce((a,[,s])=>a+s.total,0))}</b></p>${tbl(l)}`}).join('')):`<div class="empty card soft">${q?'No orders for that customer name.':co?(os?'No sales in this shift yet.':'No shift is open. Sales show here once a shift is opened.'):'No sales in shifts opened on this date.'}</div>`}
+ ${list.length?(q?tbl(list):grp.map(([id,l])=>{const o=l.filter(([,s])=>s.status!=='void');return `<div class="cathd"><h2 class="sec">Shift: ${h(shSpan(S.shifts[id]))}</h2><button class="ghost" data-act="prList" data-id="${h(id??'')}">Print sales list</button></div><p class="mute" style="margin:-4px 0 10px">${o.length} orders · <b>${P(o.reduce((a,[,s])=>a+s.total,0))}</b></p>${tbl(l)}`}).join('')):`<div class="empty card soft">${q?'No orders for that customer name.':co?(os?'No sales in this shift yet.':'No shift is open. Sales show here once a shift is opened.'):'No sales in shifts opened on this date.'}</div>`}
  <p class="note">Manager voids over ${P0(lim)}, and all voids asked for by cashiers, wait for approval. Selling continues meanwhile.${co?' Only the current shift is shown. For past sales, ask a manager or the owner.':''}</p>`};
 function voidHtml(id){const s=S.sales[id];const made=s.bar==='ready'||s.kitchen==='ready';
  return `<h2>Void order #${pad(s.no)}</h2><p class="mute">${s.cust?h(s.cust)+' · ':''}${P(s.total)} · ${h(s.pay)} · ${h(tm(s.at))}</p>
@@ -884,7 +886,7 @@ A.checkout=async el=>{if(S.busy)return;const b=bid(),o=openShift(b);if(!o)return
  const doc={branch:b,at:now,day:t0,no,shift:o[0],by:S.myId,otype:S.otype,cust:(S.cust||'').trim().slice(0,60),onote:(S.onote||'').trim().slice(0,160),lines,sub:t.sub,disc:t.disc,discType:t.disc?S.dmode:null,discReason:S.dmode==='manual'?S.dreason.trim():'',discStaff:S.dmode==='staff'?S.dstaff:null,discRate:S.dmode==='staff'?+set().staffRate:(S.dmode==='manual'&&S.dkind==='pct'?+S.dval:null),
   total:t.total,pay:S.pay,ref:S.pay==='Cash'?'':S.pref,tendered:r2(ten),change:r2(ten-t.total),ded:need,cost,status:'paid',bar:lines.some(l=>l.st==='bar')?'pending':null,kitchen:lines.some(l=>l.st==='kitchen')?'pending':null};
  S.busy=true;el.disabled=true;const ok=await W(()=>S.db.collection('sales').doc().set(doc));S.busy=false;
- if(ok){const ch=doc.change;resetCart();toast(`Order #${pad(no)}${doc.cust?' for '+doc.cust:''} saved${doc.pay==='Cash'?' · change '+P(ch):''}`)}render()};
+ if(ok){const ch=doc.change;resetCart();toast(`Order #${pad(no)}${doc.cust?' for '+doc.cust:''} saved${doc.pay==='Cash'?' · change '+P(ch):''}`);prAfter(doc)}render()};
 A.ready=el=>{const st=el.dataset.st;W(()=>S.db.doc('sales/'+el.dataset.id).update({[st]:'ready',[st+'At']:Date.now(),[st+'By']:S.myId}))};
 /* voids */
 A.voidDlg=el=>openDlg(voidHtml(el.dataset.id));
@@ -1158,6 +1160,98 @@ async function seed(){
  ...Object.entries(M).map(([id,v])=>()=>S.db.doc('menu/'+id).set({name:v[0],cat:v[1],station:v[2],active:true,groups:v[4]||[],sizes:v[3].map(([n,price,recipe])=>({n,price,recipe}))})),
  ...Object.entries(AD).map(([id,v])=>()=>S.db.doc('addons/'+id).set({name:v[0],price:v[1],station:v[2],recipe:v[3]}))];
  for(let i=0;i<jobs.length;i+=6)await Promise.all(jobs.slice(i,i+6).map(f=>f()));}
+
+/* ---------- receipt printer (58 mm Bluetooth, ESC/POS, e.g. PT-210) ---------- */
+/* The printer is chosen per device. Android: Chrome. iPhone: a browser with Web Bluetooth (Bluefy), or share the receipt as an image. */
+const PW=32,LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch{return null}};
+const PR={dev:null,ch:null,st:'off',q:Promise.resolve(),keys:new Set(),job:null,size:100,name:LS('kb-prn')||'',id:LS('kb-prn-id')||'',auto:LS('kb-prn-auto')!=='0'};
+const uu=x=>`0000${x}-0000-1000-8000-00805f9b34fb`;
+const PSVC=[uu('18f0'),uu('ff00'),uu('ffe0'),uu('fff0'),uu('ae30'),'49535343-fe7d-4ae5-8fa9-9fafd205e455','e7810a71-73ae-499d-8c15-faa9aef0c3f2'];
+const PCHR=[uu('2af1'),uu('ff02'),uu('ffe1'),uu('fff2'),uu('ae01'),'49535343-8841-43f4-a8d4-ecbe34729bb3','bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'];
+const hasBT=()=>!!navigator.bluetooth?.requestDevice;
+const isIOS=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const prOn=()=>!!(PR.dev?.gatt?.connected&&PR.ch);
+const waitMax=(p,ms,msg)=>{let t;return Promise.race([p,new Promise((_,no)=>t=setTimeout(()=>no(new Error(msg)),ms))]).finally(()=>clearTimeout(t))};
+function prMsg(t){const m=$('#prMsg');if(m&&dlg.open){m.textContent=t;m.hidden=false}else toast(t)}
+const nap=ms=>new Promise(r=>setTimeout(r,ms));
+function prBtn(){const b=$('#prnB');if(b){const on=prOn();b.firstElementChild.style.background=on?'#78d39a':PR.name?'#ffc27a':'#ffffff55';b.setAttribute('aria-label','Receipt printer: '+(on?'connected':'not connected'))}const d=$('#prSt');if(d)d.innerHTML=prState()}
+function prUse(d){if(PR.dev===d)return;PR.dev=d;PR.ch=null;PR.size=100;d.addEventListener?.('gattserverdisconnected',()=>{if(PR.dev===d){PR.ch=null;prBtn()}})}
+async function prLink(){
+ if(prOn())return;
+ if(!PR.dev&&PR.id&&navigator.bluetooth?.getDevices){const l=await navigator.bluetooth.getDevices().catch(()=>[]);const d=l.find(x=>x.id===PR.id);if(d)prUse(d)}
+ if(!PR.dev){const e=new Error('The printer isn’t connected');e.pick=true;throw e}
+ const g=await waitMax(PR.dev.gatt.connect(),12000,'The printer didn’t answer. Check that it’s on and close by');
+ const all=[];for(const s of await waitMax(g.getPrimaryServices(),12000,'The printer didn’t answer'))for(const c of await s.getCharacteristics().catch(()=>[]))if(c.properties.write||c.properties.writeWithoutResponse)all.push(c);
+ const rank=c=>{const i=PCHR.indexOf(c.uuid);return i<0?99:i};all.sort((a,b)=>rank(a)-rank(b));
+ if(!all.length){PR.dev.gatt.disconnect();throw new Error('That device doesn’t look like a receipt printer')}
+ PR.ch=all[0];prBtn()}
+function prPut(u8){const c=PR.ch;if(!c)throw new Error('The printer disconnected');
+ const p=c.properties.write?(c.writeValueWithResponse?c.writeValueWithResponse(u8):c.writeValue(u8)):(c.writeValueWithoutResponse?c.writeValueWithoutResponse(u8):c.writeValue(u8));
+ return waitMax(p,8000,'The printer stopped answering')}
+async function prSend(bytes){let i=0;const slow=!PR.ch.properties.write;
+ while(i<bytes.length){try{await prPut(bytes.slice(i,i+PR.size))}catch(e){if(i===0&&PR.size>20&&prOn()){PR.size=20;continue}e.sent=i;throw e}i+=PR.size;await nap(slow?(PR.size>20?45:12):4)}}
+async function prJob(lines){await prLink();const by=escpos(lines);try{await prSend(by)}catch(e){if(e.sent)throw e;PR.ch=null;try{PR.dev.gatt.disconnect()}catch{}await nap(400);await prLink();await prSend(by)}}
+/* one job at a time; the same receipt tapped twice while waiting prints once */
+function prPrint(lines,key){if(PR.keys.has(key))return Promise.resolve();PR.keys.add(key);
+ const p=PR.q.then(()=>prJob(lines)).finally(()=>{PR.keys.delete(key);prBtn()});PR.q=p.catch(()=>{});return p}
+
+/* --- receipt layout: 32 characters a line --- */
+const ascii=s=>String(s).replace(/₱/g,'P').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—−]/g,'-').replace(/[×✕]/g,'x').replace(/[·•]/g,'-').replace(/[\u00a0\u202f\u2009]/g,' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7e]/g,'?');
+const wrapW=(s,w)=>{const out=[];let cur='';for(let word of String(s).normalize('NFC').replace(/\s+/g,' ').trim().split(' ')){while(word.length>w){if(cur){out.push(cur);cur=''}out.push(word.slice(0,w));word=word.slice(w)}if(!cur)cur=word;else if((cur+' '+word).length<=w)cur+=' '+word;else{out.push(cur);cur=word}}if(cur)out.push(cur);return out};
+const amt=n=>(+n||0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
+function paper(){const o=[];const p={o,mid:(s,x={})=>{for(const t of wrapW(s,x.wide?PW/2:PW))o.push({t,mid:1,...x})},txt:(s,ind=0,x={})=>{for(const t of wrapW(s,PW-ind))o.push({t:' '.repeat(ind)+t,...x})},
+ two:(l,r,x={})=>{const w=wrapW(l,PW-r.length-1);if(!w.length)w.push('');w.forEach((t,i)=>o.push({t:i?t:t.padEnd(PW-r.length)+r,...x}))},line:()=>o.push({t:'-'.repeat(PW)}),gap:()=>o.push({t:''})};return p}
+const full=ms=>new Date(ms).toLocaleString('en-PH',{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+function shopTop(p,b){const z=set().biz||'Mankapeta';p.mid(z,z.length<=PW/2?{wide:1,tall:1,bold:1}:{tall:1,bold:1});p.mid(bname(b))}
+function saleSlip(s,copy){const p=paper();shopTop(p,s.branch);p.gap();
+ p.two('Order #'+pad(s.no),s.otype||'',{bold:1});p.txt(full(s.at));if(s.cust)p.txt('Customer: '+s.cust);p.txt('Served by: '+pname(s.by));p.line();
+ for(const l of s.lines){p.two(`${+l.qty||0}x ${l.name}${l.size?' ('+l.size.replace(/ /g,'')+')':''}`,amt(saleEach(l)*l.qty));const ex=[...(l.ch||[]).map(c=>c.n),...(l.add||[]).map(a=>'+ '+a.name)].filter(Boolean);if(ex.length)p.txt(ex.join(', '),3);if(l.qty>1)p.txt('@ '+amt(saleEach(l))+' each',3)}
+ p.line();if(s.disc){p.two('Subtotal',amt(s.sub));p.two(s.discType==='staff'?'Staff discount':'Discount','-'+amt(s.disc))}
+ p.two('TOTAL','₱'+amt(s.total),{bold:1,tall:1});
+ if(s.pay==='Cash'){p.two('Cash',amt(s.tendered??s.total));p.two('Change',amt(s.change))}else{p.two('Paid by '+s.pay,amt(s.total));if(s.ref)p.txt('Ref: '+s.ref)}
+ p.line();p.mid('Thank you!');p.mid('This is not an official receipt.');if(copy)p.mid('Copy: '+full(Date.now()));return p.o}
+function listSlip(ttl,list){const p=paper(),ok=list.filter(([,s])=>s.status!=='void'),vo=list.length-ok.length;shopTop(p,list[0][1].branch);p.gap();p.mid('SALES LIST',{bold:1});p.mid(ttl);p.line();
+ for(const [,s] of [...list].sort((a,c)=>a[1].at-c[1].at)){p.two(`#${pad(s.no)} ${dLabel(dayOf(s.at))} ${tm(s.at)} ${s.pay}`,s.status==='void'?'VOID':amt(s.total));p.txt([s.cust,s.lines.map(l=>`${+l.qty||0}x ${l.name}`).join(', ')].filter(Boolean).join(': '),2)}
+ p.line();const by={};for(const [,s] of ok)by[s.pay]=r2((by[s.pay]||0)+s.total);for(const [k,v] of Object.entries(by))p.two(k,amt(v));
+ p.two('Orders',String(ok.length));if(vo)p.two('Voided (not counted)',String(vo));p.two('TOTAL','₱'+amt(ok.reduce((a,[,s])=>a+s.total,0)),{bold:1,tall:1});p.line();p.mid('Printed '+full(Date.now()));p.mid('by '+pname(S.myId));return p.o}
+function testSlip(){const p=paper();shopTop(p,bid());p.gap();p.mid('PRINTER TEST',{bold:1});p.line();p.two('2x Sample coffee (16 oz)','240.00');p.two('TOTAL','₱240.00',{bold:1,tall:1});p.line();p.mid('The printer is ready.');return p.o}
+function escpos(lines){const b=[0x1b,0x40];for(const l of lines){b.push(0x1b,0x61,l.mid?1:0,0x1b,0x45,l.bold?1:0,0x1d,0x21,(l.wide?16:0)|(l.tall?1:0));for(const c of ascii(l.t))b.push(c.charCodeAt(0));b.push(10)}b.push(0x1d,0x21,0,0x1b,0x45,0,0x1b,0x61,0,0x1b,0x64,4);return new Uint8Array(b)}
+function slipImg(lines){const c=document.createElement('canvas'),X=c.getContext('2d'),W0=384,mg=24,lh=l=>l.tall?52:27;c.width=(W0+mg*2)*2;c.height=(lines.reduce((a,l)=>a+lh(l),0)+mg*2)*2;
+ X.scale(2,2);X.fillStyle='#fff';X.fillRect(0,0,c.width,c.height);X.fillStyle='#000';X.textBaseline='top';let y=mg;
+ for(const l of lines){X.save();X.translate(mg,y+3);X.scale(l.wide?2:1,l.tall?2:1);X.font=(l.bold?'700':'400')+' 20px "Courier New",Courier,monospace';const w=l.wide?W0/2:W0;if(l.mid){X.textAlign='center';X.fillText(l.t,w/2,0,w)}else X.fillText(l.t,0,0,w);X.restore();y+=lh(l)}
+ return new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('Could not make the image')),'image/png'))}
+async function slipShare(j){const f=new File([await slipImg(j.lines)],j.file+'.png',{type:'image/png'});
+ if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')prMsg('Could not share the receipt')}return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}
+
+/* --- screens and buttons --- */
+const prState=()=>prOn()?`<span class="tag ok">Connected</span> ${h(PR.name)}`:PR.name?`<span class="tag low">Not connected</span> Last used: ${h(PR.name)}`:'<span class="tag">No printer yet</span>';
+function prHtml(){const bt=hasBT(),j=PR.job;return `<h2>${j?'Print receipt':'Receipt printer'}</h2>
+ ${bt?`<p id="prSt" style="margin:0">${prState()}</p><p class="note" style="margin:0">Switch the printer on, tap Connect, then pick it from the list. It usually shows as PT-210 or MTP. This device then prints to it. If the app is reloaded, you may need to connect again.</p>
+ <div class="acts"><button class="pri" data-act="prConnect">${prOn()?'Connect a different printer':'Connect printer'}</button><button class="dark" data-act="prTest">Print a test</button></div>
+ <div><div class="note">Print a receipt after every sale, on this device</div><div class="seg"><button data-act="prAuto" data-v="1" aria-pressed="${PR.auto}">Yes</button><button data-act="prAuto" data-v="0" aria-pressed="${!PR.auto}">Only when I tap Print</button></div></div>`
+ :isIOS()?`<p style="margin:0"><b>Safari on iPhone and iPad can’t connect to Bluetooth printers.</b> To print from this device:</p><ol style="margin:0;padding-left:20px;display:grid;gap:6px"><li>Install the free app <a href="https://apps.apple.com/app/id1492822055" target="_blank" rel="noopener">Bluefy</a> from the App Store.</li><li>In Bluefy, open <b>${h(location.host)}</b> and sign in.</li><li>Tap Printer, then Connect printer.</li></ol>`
+ :`<p style="margin:0"><b>This browser can’t connect to Bluetooth printers.</b> Open <b>${h(location.host)}</b> in Google Chrome, then tap Printer.</p>`}
+ ${j?`<div class="acts"><button class="ghost" data-act="prShare">Share as an image instead</button></div>`:''}<p id="prMsg" role="status" style="margin:0;font-weight:600" hidden></p>`}
+function prGo(lines,file){const j={lines,file};
+ if(!hasBT()||(!prOn()&&!PR.dev&&!(PR.id&&navigator.bluetooth.getDevices))){PR.job=j;openDlg(prHtml());return}
+ prMsg('Printing…');prPrint(lines,file).then(()=>prMsg('Sent to the printer')).catch(e=>{PR.job=j;openDlg(prHtml());prMsg(e.message||'Could not print')})}
+A.printer=()=>{PR.job=null;openDlg(prHtml())};
+A.prAuto=el=>{PR.auto=el.dataset.v==='1';LS('kb-prn-auto',PR.auto?'1':'0');openDlg(prHtml())};
+A.prShare=()=>PR.job&&slipShare(PR.job).catch(e=>prMsg(e.message));
+A.prTest=()=>{if(!PR.dev&&!PR.id)return prMsg('Connect the printer first');prMsg('Printing…');prPrint(testSlip(),'test').then(()=>prMsg('Sent to the printer')).catch(e=>prMsg(e.pick?'Tap Connect printer first':e.message||'Could not print'))};
+A.prConnect=async el=>{let d;try{d=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:PSVC})}catch(e){return prMsg(e.name==='NotFoundError'?'No printer chosen':/adapter|globally|turned off/i.test(e.message)?'Turn on Bluetooth on this device first':'Could not open Bluetooth: '+e.message)}
+ el.disabled=true;prMsg('Connecting…');const old=PR.dev;if(old&&old!==d){PR.ch=null;try{old.gatt.disconnect()}catch{}}
+ try{prUse(d);await prLink();PR.name=d.name||'Bluetooth printer';PR.id=d.id||'';LS('kb-prn',PR.name);LS('kb-prn-id',PR.id);const j=PR.job;PR.job=null;
+  if(j){closeDlg();prBtn();prGo(j.lines,j.file)}else{openDlg(prHtml());prBtn();prMsg('Printer connected')}}
+ catch(e){PR.dev=null;PR.ch=null;el.disabled=false;prBtn();prMsg(e.message||'Could not connect to the printer')}};
+A.prSale=el=>{const s=S.sales[el.dataset.id];if(s)prGo(saleSlip(s,true),'order-'+s.day+'-'+pad(s.no))};
+A.prLast=()=>{const s=S.last?.doc;if(s)prGo(saleSlip(s),'order-'+s.day+'-'+pad(s.no))};
+A.prList=el=>{const id=el.dataset.id,b=bid(),l=Object.entries(S.sales).filter(([,s])=>s.branch===b&&String(s.shift??'')===id);if(l.length)prGo(listSlip(shSpan(S.shifts[id]),l),'sales-'+l[0][1].day)};
+/* after a sale: never blocks selling; a failed print is shown beside the last order */
+function prAfter(doc){const L0=S.last={doc,bad:''};if(!hasBT()||!PR.auto||!PR.name)return;
+ prPrint(saleSlip(doc),'order-'+doc.day+'-'+pad(doc.no)).catch(e=>{L0.bad=e.message||'Could not print';if(S.last===L0&&S.view==='pos')paint()})}
+const lastHtml=()=>{const l=S.last;if(!l||l.doc.branch!==bid())return '';const s=l.doc;return `<div class="card soft stack-gap" style="margin-top:12px;padding:12px"><p style="margin:0"><b>Order #${pad(s.no)} saved</b> · ${P(s.total)}${s.pay==='Cash'?` · change <b>${P(s.change)}</b>`:''}</p>${l.bad?`<p class="note neg" style="margin:6px 0 0">Receipt not printed. ${h(l.bad)}.</p>`:''}<button class="dark" style="width:100%" data-act="prLast">Print receipt</button></div>`};
 
 /* ---------- light / dark choice (per person, this device) ---------- */
 const TH0=document.documentElement.getAttribute('data-theme');
